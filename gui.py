@@ -17,7 +17,7 @@ def main():
         w=tk.Label(root,text=text,font=("Segoe UI",size,"bold" if bold else "normal"),fg=color,bg=bg,anchor="w")
         w.grid(sticky="ew",padx=30)
         return w
-    label("PROJECT ZOHAR     /     EPISODE I                                       v0.4.0",10,mint,True).grid_configure(pady=(22,4))
+    label("PROJECT ZOHAR     /     EPISODE I                                       v0.5.0",10,mint,True).grid_configure(pady=(22,4))
     label("Albedo visual restoration",21,white,True)
     label("Build a private mod from your two game copies. English voices and captions stay enabled.",10,muted)
     home=Path(os.environ.get("APPDATA","."))/"zohar/data/x1/main.zpk"

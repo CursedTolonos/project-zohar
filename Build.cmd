@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 echo Episode I - Albedo Visual Restoration
-echo This installs PyAV and NumPy locally with pip on first use.
+echo This installs PyAV, OpenCV and NumPy locally with pip on first use.
 if exist ".venv\Scripts\python.exe" goto deps
 where py >nul 2>nul
 if errorlevel 1 goto fallback

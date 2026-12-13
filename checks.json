@@ -1,0 +1,34 @@
+{
+  "data/char/npc/albelt.xtx": [
+    "efe188818a46772160d87bae91da8716f61c2e5ff1513f65fce85ecf952e0a88",
+    "84bacfb72e7f75c1313e2a4e7d7f27d7b6b47ab56e550af9709c309a3be22d7e"
+  ],
+  "data/char/npc/albelt3_h.jnt": [
+    "7487cbc813577b5c7b0efe5be2b46355aa32fb84d2bb7d53d45fc3937ed5e3cb",
+    "247faa76f15eb97f2ed45d445948583ef74e6d69375baab582e8952c61c998fe"
+  ],
+  "data/char/npc/albelt3_h.lex": [
+    "256161347ac1c58812ea0f881cbf84cd22f1c633fcea052982cfe042a188090f",
+    "821e6c75b8f32a270be68b412581e56fed87980af0a79235ecff36d637176ffe"
+  ],
+  "data/char/npc/albelt3_h.xtx": [
+    "a340585df9d9e741c6ab5497f31aec8c5709be45e62299985917d98811c882fe",
+    "306ace02ff2eced061c514fa4fbe0638db327851703e8edf92234f2bcfc4af77"
+  ],
+  "data/char/npc/albelt_h.jnt": [
+    "7487cbc813577b5c7b0efe5be2b46355aa32fb84d2bb7d53d45fc3937ed5e3cb",
+    "247faa76f15eb97f2ed45d445948583ef74e6d69375baab582e8952c61c998fe"
+  ],
+  "data/char/npc/albelt_h.lex": [
+    "fa926fb13958ea2d04eda6a1c6d039e9abd9e1c6e778a07768cfaeb9def8507b",
+    "f3b7beff125ee2ec9bda577679ed17cf27690ffbc64aea311b88eae594081347"
+  ],
+  "data/char/npc/albelt_h.xtx": [
+    "a340585df9d9e741c6ab5497f31aec8c5709be45e62299985917d98811c882fe",
+    "306ace02ff2eced061c514fa4fbe0638db327851703e8edf92234f2bcfc4af77"
+  ],
+  "data/movie/mpeg2/3039C.pss": [
+    "86939e98826a20f2dbc06c351f68a2b89c1e5da9ea1a0510ee53d8a2bd066602",
+    "ac2ea7b0760d4192a9bbbd347b5838b343ee21169572fd96c39cad8d94ac465f"
+  ]
+}

@@ -1,0 +1,7 @@
+id = "episode1-restoration"
+name = "Episode I - Albedo Visual Restoration"
+game = "x1"
+version = "0.4.0"
+author = "Local"
+description = "Japanese Albedo assets for the US game. English voices and captions."
+

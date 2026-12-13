@@ -13,6 +13,7 @@ struct RadarOrigin {
 /* Functions and data used by other translation units. */
 int x1_CheckActorExist(Actor *x1_actor);
 void x1_GameRadarInit(void);
+void x1_radar_avoid_minimap(int *x, int *y);
 void x1_GameRadarDraw(struct RadarOrigin *origin);
 /* Draws the radar once more as the last logic frame drew it, for a frame that starts none. */
 void x1_GameRadarDrawAgain(void);

@@ -12,6 +12,7 @@
 #include "main/init_uwamono_sys.h"
 #include "main/xgl_sound.h"
 
-void x1_InitMapDoor(MapUnitRecord *door);
+#include "main/field_interactions.h"
 
+void x1_InitMapDoor(MapUnitRecord *door);
 #endif /* SRC_MAIN_INIT_MAP_DOOR_H */

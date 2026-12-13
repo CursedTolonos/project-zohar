@@ -35,6 +35,10 @@
 #define GAME_FLAG_QUIT 0x80000000           /* leave the game loop (debug pad combo, battle lost) */
 #define GAME_FLAG_LEAVE_LOOP (GAME_FLAG_QUIT | GAME_FLAG_EXIT)
 
+/* Actor locator flags used by the field interaction checks. */
+#define SCRIPT_FLAG_TALK 0x10000
+#define SCRIPT_FLAG_EVENT_LOCATOR 0x40000
+
 /* GameLoopState.kind: which GameMode handler Game() runs. */
 enum {
     GAME_MODE_INIT,

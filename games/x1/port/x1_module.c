@@ -11,6 +11,7 @@
 #include "x1_debug_tools.h"
 #include "x1_files.h"
 #include "x1_frame.h"
+#include "x1_interaction_markers.h"
 #include "x1_options.h"
 #include "x1_overlay.h"
 #include "x1_pick.h"
@@ -75,6 +76,7 @@ static int run(const ZGameRunArgs *args) {
     x1_saves_set_program(args->program);
     x1_release_set(args->program);
     x1_files_set_system(args->files);
+    x1_interaction_markers_init(args->files);
     /* The game text, before the overlays keep the initial values of their data. */
     x1_text_mount(args->files, X1_TEXT_LANGUAGE);
     x1_overlay_init();

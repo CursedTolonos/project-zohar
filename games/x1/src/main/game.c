@@ -28,6 +28,7 @@
 #include "main/game_over.h"
 #include "main/game_pause_disp.h"
 #include "main/game_radar.h"
+#include "x1_interaction_markers.h"
 #include "main/enemy_1.h"
 #include "main/get.h"
 #include "main/init_drill.h"
@@ -119,7 +120,6 @@
 
 /* Script flags of an actor (getScriptFlag). */
 #define SCRIPT_FLAG_FACE_PLAYER 2
-#define SCRIPT_FLAG_TALK 0x10000
 #define SCRIPT_FLAG_TOUCH 0x20000
 /* Actor.attribute_flags: bits 8-12 hold the attribute id, bits 13-15 block it. */
 #define ACTOR_ATTR_ID_MASK 0x1f00
@@ -1404,6 +1404,7 @@ void x1_GameDrawSync(void) {
         } else {
             x1_MAP_drawUnit();
         }
+        x1_interaction_markers_queue();
         /* The effects run their logic when a logic frame began in the frame being drawn and
          * show every frame where it reaches along that logic frame's step. */
         if (!(x1_GameLoopState.flags_wide & (GAME_FLAG_UMN | GAME_FLAG_PAUSE))) {

@@ -780,6 +780,8 @@ def scan_archive(path, repo=None, text_folders=(), forbid=(), listing=False, exp
                     else:
                         game = base.removesuffix(".project.zpk")
                         for key in keys:
+                            if game == "x1" and key.replace("\\", "/") == "zohar/x1/interaction-markers.txt":
+                                continue
                             if game in ("x1", "x2", "x3") and key.replace("\\", "/") == f"zohar/{game}/field-minimap.txt":
                                 continue
                             if not re.fullmatch(r"text[\\/][A-Za-z0-9_]+\.[a-z]{2}\.txt", key):

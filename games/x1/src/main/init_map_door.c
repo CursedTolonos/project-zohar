@@ -8,24 +8,6 @@
 #include "main/xgl_dma.h"
 #include "main/xgl_thread.h"
 
-/* UwamonoWork.doorType */
-enum DoorType {
-    DOOR_TYPE_AUTO = 1,
-    DOOR_TYPE_EVENT = 2,
-    DOOR_TYPE_DOUBLE = 3,
-    DOOR_TYPE_MJ = 4,
-    DOOR_TYPE_HALF_AUTO = 5
-};
-
-/* MapUnitRecord.actionSub of a door: its phase */
-enum DoorPhase {
-    DOOR_PHASE_CLOSED = 0,
-    DOOR_PHASE_OPENING = 1,
-    DOOR_PHASE_OPEN = 2,
-    DOOR_PHASE_CLOSING = 3,
-    DOOR_PHASE_LINKED = 4 /* follows the door that links to it, runs no phase logic */
-};
-
 /* UwamonoWork.doorMotion */
 enum DoorMotion {
     DOOR_MOTION_NONE = 0,
@@ -45,7 +27,6 @@ enum DoorMotion {
 extern MapUnitRecord x1_MapUnit[MAP_UNIT_COUNT];
 
 float x1_CheckDoorDist(MapUnitRecord *door);
-void x1_CheckDoorPos(MapUnitRecord *door, Vector4 *position);
 int x1_CheckDoorSwitch(MapUnitRecord *door);
 void x1_DoorCommonFunc(MapUnitRecord *door);
 void x1_DoorOpenStanbyFunc(MapUnitRecord *door);

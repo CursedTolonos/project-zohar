@@ -2062,6 +2062,12 @@ int x1_debug_world_exit_text(int event, int number, char *out, size_t size) {
     return out[0] != 0;
 }
 
+int x1_debug_world_has_exit(int event, int number) {
+    const SceneExits *exits = scene_exits();
+    return exits->found && number >= 0 && number < (event ? EVENT_PAIRS : FLOOR_SCRIPTS) &&
+           (event ? exits->kick[number].count : exits->entered[number].count) > 0;
+}
+
 /* ---- What a picked shape is (zdbg_world_pick, the pick tool) ----
  *
  * Each layer tags its shapes with zdbg_world_pick_tag, and these turn a tag back into a sentence,

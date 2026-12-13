@@ -504,3 +504,17 @@ void x1_GameRadarInit(void) {
     }
     radarRate = 0;
 }
+
+/* Move a nearby hint just outside the map, allowing for the full bob of its icon. */
+void x1_radar_avoid_minimap(int *x, int *y) {
+    if (!radarDrawn || !radarShownRate || !radarMinimap)
+        return;
+    const int left = X1_SCREEN_ORIGIN_X + (MINIMAP_LEFT + x1_frame_picture_extend() - 16) * 16;
+    const int bottom = X1_SCREEN_ORIGIN_Y + (MINIMAP_TOP + MINIMAP_SIZE + 20) * 16;
+    if (*x > left && *y < bottom) {
+        if (*x - left < bottom - *y)
+            *x = left;
+        else
+            *y = bottom;
+    }
+}

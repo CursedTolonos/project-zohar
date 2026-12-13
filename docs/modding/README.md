@@ -68,6 +68,7 @@ Every command names the game with `--game x1` (Episode I) or `--game x2` (Episod
 | --- | --- |
 | [Installing and using mods](installing-mods.md) | The launcher's Mods screen: adding, enabling, ordering and removing mods |
 | [Field minimap for Episodes I, II and III](field-minimap.md) | Showing walkable floors during exploration |
+| [Interaction markers for Episode I](interaction-markers.md) | Showing nearby passages and interactions during exploration |
 | [Getting the game's files](getting-the-files.md) | `zmod extract`, the folders it writes and how to find the file you want |
 | [Making your first mod](first-mod.md) | The whole loop on one picture of KOS-MOS, from extracting to sharing |
 | [How mods combine](combining-mods.md) | Load order and conflicts |

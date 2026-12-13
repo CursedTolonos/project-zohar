@@ -1,32 +1,15 @@
 #include "common.h"
 #include "shared.h"
 #include "call_java_method.h"
+#include "main/game.h"
 #include "main/game_loop_state.h"
 #include "main/Undulate.h"
 #include "main/get.h"
 #include "main/pause_menu_page_uwamono.h"
 #include "main/xgl_dma.h"
 
-/*
- * Event locator kinds, named after their EventCheck_* handlers. The value is
- * also the method id Call_JavaMethod receives, and Get_LocaterType returns it
- * (or -1) for the locator's angle.
- */
-enum {
-    EVENT_LOCATOR_LINE_BUTTON = 1,
-    EVENT_LOCATOR_LINE_TOUCH = 2,
-    EVENT_LOCATOR_CIRCLE_BUTTON = 3,
-    EVENT_LOCATOR_SQUARE_BUTTON_CENTER = 4,
-    EVENT_LOCATOR_SQUARE_BUTTON = 5,
-    EVENT_LOCATOR_SQUARE_TOUCH = 6
-};
-
 /* LocaterAngle holds one (min, max) angle pair per locator kind slot. */
 #define EVENT_LOCATOR_ANGLE_COUNT 8
-
-/* UnduDataGetHeader index of the locator points; each locator is a pair of consecutive headers. */
-#define EVENT_LOCATOR_DATA_INDEX 0x207
-#define EVENT_LOCATOR_HEADER_LIMIT 100
 
 /*
  * The actor that the locator tests work on is the Actor of main/act_1.h. This file reads its
@@ -127,7 +110,7 @@ void x1_Check_Locater(EventLocatorFunctionActor *x1_actor) {
     if ((x1_FLAG_FRAME_60 != 0) && ((x1_PadData.half_28 & PAD_L3) != 0)) {
         return;
     }
-    if ((event_data->locator_flags & 0x40000) == 0) {
+    if ((event_data->locator_flags & SCRIPT_FLAG_EVENT_LOCATOR) == 0) {
         return;
     }
 

@@ -64,6 +64,9 @@ foreach(_game x1 x2 x3)
         file(GLOB _project_files CONFIGURE_DEPENDS
             "${PROJECT_SOURCE_DIR}/games/${_game}/text/*.txt"
             "${PROJECT_SOURCE_DIR}/games/${_game}/zohar/${_game}/field-minimap.txt")
+        if(_game STREQUAL "x1")
+            list(APPEND _project_files "${PROJECT_SOURCE_DIR}/games/x1/zohar/x1/interaction-markers.txt")
+        endif()
         # Beside the program: the folder the program is built in (it sets no output folder of its own).
         get_target_property(_zohar_folder zohar BINARY_DIR)
         set(_project_pack "${_zohar_folder}/${_game}.project.zpk")

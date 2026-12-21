@@ -49,7 +49,7 @@ These options are short forms of `--set` for the display settings described [bel
 | --- | --- |
 | `--overlay` | Opens the session with the debug panels shown. The code calls them the overlay (`zdbg_overlay`) |
 | `--overlay-panels LIST` | Opens the panels whose names contain a word of the comma separated list, and shows them |
-| `--overlay-settings LIST` | Opens the settings page at the start at the first category listed (`display`, `graphics`, `sound`, `controls`, `gameplay`, `saves`, `advanced`, an older word (`audio`, `input`, `game`, `game.ID`, `speed`, `ui`, `video`, `debug`, `files`, `mods`) for the category that now holds those settings, or `-` for the first) |
+| `--overlay-settings LIST` | Opens the settings page at the start at the first category listed (`display`, `graphics`, `sound`, `controls`, `gameplay`, `saves`, `cheats`, `advanced`, an older word (`audio`, `input`, `game`, `game.ID`, `speed`, `ui`, `video`, `debug`, `files`, `mods`) for the category that now holds those settings, or `-` for the first) |
 | `--debug-layout FILE` | Keeps the places of the debug panels, and which are open, in `FILE`. Also works in a hidden run |
 | `--debug-action LINE` | Queues a debug action as the panels' console takes it. `@N` first waits for logic frame `N`, `@ready` until the action can run. May repeat |
 | `--script-break NAME` | Stops the game's script machine in the method `NAME` or `Class.NAME` |
@@ -132,6 +132,7 @@ A tab for each category is at the top. Q and E, the shoulder buttons or a click 
 | Controls | The control profile for all games and its keys and buttons, the tuning of the sticks, and More control settings, described in [Remapping](#remapping) |
 | Gameplay | The fast forward and the battle speed, the quick heal in the field, and a section for each game with its options |
 | Saves | The automatic save, save anywhere, and Import and export saves |
+| Cheats | Over a running game only: its cheats, multipliers and values, the same as in the F1 menu bar |
 | Advanced | The graphics backend, the tester tools, the folder for the dumped pictures, the update check, each game's debugging options, and the licenses of the program and its third-party components. Choosing a component opens the folder of its licenses |
 
 **Import and export saves** lists the saves of each game whose data is there, the autosave and each used slot with the date it was saved, in the computer's time zone. Import saves asks for a file (a memory card image, a `.psu` or a `.max` file) or a card folder, and imports every save of that game into the slots of the same numbers. When some of those slots are in use, it asks before it replaces them. Export memory card puts every used slot of the game into one card image (`.ps2`, `.mcd`, `.mc2` or `.bin`), without the autosave. A card image that is already there gets the saves added, replacing those of the same slots, else a new 8 MB card is made. When the card has no room for all of them, the launcher says how many it took. Choosing a save exports it alone: the launcher asks whether to write a `.psu` file or into a card image, and then for the name. A name with the extension of the other kind decides the kind, except that a card image is never named `.psu`: it gets `.ps2` instead.
@@ -198,6 +199,7 @@ In a game, Escape, a gamepad's guide button, or its right shoulder button held w
 
 - A setting whose change waits says so in its description: for the next start of the game, or for the next scene.
 - On a setting of the picture that applies at once, Enter or the bottom face button puts the window away and leaves a strip with that one setting, so that the whole picture is in view while it is changed. Enter, Escape or the same button goes back to the window.
+- The Cheats tab holds the running game's cheats, the same as in Cheats of the F1 menu bar, so that a gamepad reaches them. Left and Right turn a cheat off and on, change a multiplier, and take from or add to a value; held, they go faster through a value. Target chooses whether the values below change for the whole party or for one member. Cheats are no settings: they are not saved in the settings file and start off each time a game starts, but the values they changed are in the next save.
 - Import and export saves lists the running game's saves alone; the licenses are in the launcher only.
 - Quit to launcher, at the bottom left, asks first, since progress that is not saved is lost. It ends the game and brings the launcher to the front, or starts it when it is not running.
 

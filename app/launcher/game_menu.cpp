@@ -29,7 +29,7 @@ const struct {
               {"ui", "display"},    {"video", "display"},  {"debug", "advanced"}, {"files", "advanced"},
               {"mods", "advanced"}};
 
-int category_of(std::string word) {
+int category_of(const SettingsRows &rows, std::string word) {
     word = word.substr(0, word.find(','));
     if (word.compare(0, 5, "game.") == 0)
         word = "gameplay";
@@ -37,7 +37,7 @@ int category_of(std::string word) {
         if (word == w.word)
             word = w.category;
     for (int i = 0; settings_rows_category(i); i++)
-        if (word == settings_rows_category(i))
+        if (word == settings_rows_category(i) && settings_rows_category_present(rows, i))
             return i;
     return 0;
 }
@@ -93,7 +93,7 @@ void game_menu_open(GameMenu *m, const std::string &category) {
     if (m->open)
         return;
     m->open = true;
-    m->category = category.empty() ? m->memory.last_category : category_of(category);
+    m->category = category.empty() ? m->memory.last_category : category_of(m->rows, category);
 }
 
 bool game_menu_is_open(const GameMenu *m) {

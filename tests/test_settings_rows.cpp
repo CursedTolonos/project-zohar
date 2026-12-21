@@ -22,6 +22,7 @@
 #include "zohar/zstr.h"
 #include "ztest.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -43,6 +44,177 @@ SettingsRow row_of(SettingsRows *s, const char *key) {
     std::fprintf(stderr, "no row for %s\n", key);
     ZTEST_CHECK(false);
     return {};
+}
+
+/* A game's cheats, whose values change at once. */
+struct Cheats {
+    bool on = false;
+    int times = 1;
+    int64_t money = 1500;
+    int64_t exp[2] = {0, 0};
+    int hp[2] = {100, 200};
+    int healed = 0;
+    bool loaded = false;
+};
+
+/* The row of a cheat among those of the tab. */
+SettingsRow cheat_row(SettingsRows *s, int category, const char *name) {
+    for (const SettingsRow &row : settings_rows_list(s, category))
+        if (row.name == name)
+            return row;
+    std::fprintf(stderr, "no cheat %s\n", name);
+    ZTEST_CHECK(false);
+    return {};
+}
+
+/* ---- The cheats of a running game: the same as the F1 panel's, stepped with the arrows ---- */
+void cheats_tab(SettingsRows *s) {
+    int tab = 0;
+    while (std::strcmp(settings_rows_category(tab), "cheats"))
+        tab++;
+    s->in_game = true;
+    ZTEST_CHECK(!settings_rows_category_present(*s, tab)); /* the game has none */
+    ZTEST_CHECK(settings_rows_list(s, tab).empty());
+
+    static Cheats game;
+    const ZdbgCheatToggle toggles[] = {{"no_damage", "cheats.toggle.no_damage", "cheats.toggle.no_damage.help",
+                                        ZDBG_CHEAT_COMBAT, [](void *) { return game.on; },
+                                        [](void *, bool on) { game.on = on; }}};
+    const ZdbgCheatMultiplier multipliers[] = {{"exp", "cheats.mult.exp", "cheats.mult.exp.help", 1, 10,
+                                                [](void *) { return game.times; },
+                                                [](void *, int times) { game.times = times; }}};
+    const ZdbgCheatGlobalValue globals[] = {{"gold", "cheats.value.gold", "cheats.value.gold.help", 0, 5000, 1000,
+                                             [](void *, int64_t *out) {
+                                                 *out = game.money;
+                                                 return true;
+                                             },
+                                             [](void *, int64_t delta) {
+                                                 game.money = std::clamp<int64_t>(game.money + delta, 0, 5000);
+                                                 return true;
+                                             }}};
+    const ZdbgCheatMemberValue values[] = {{"exp", "cheats.value.exp", "cheats.value.exp.help", true, 0, 9999, 1000,
+                                            [](void *, int id, int64_t *out) {
+                                                *out = game.exp[id - 1];
+                                                return true;
+                                            },
+                                            [](void *, int id, int64_t delta) {
+                                                game.exp[id - 1] += delta;
+                                                return true;
+                                            }}};
+    const ZdbgCheatStat stats[] = {{"max_hp", "cheats.stat.max_hp", 1, 250, 100,
+                                    [](void *, int id, int *out) {
+                                        *out = game.hp[id - 1];
+                                        return true;
+                                    },
+                                    [](void *, int id, int delta) {
+                                        game.hp[id - 1] = std::clamp(game.hp[id - 1] + delta, 1, 250);
+                                        return true;
+                                    }}};
+    ZdbgCheatsBackend backend = {};
+    backend.panel_id = "test.cheats";
+    backend.toggles = toggles;
+    backend.toggle_count = 1;
+    backend.multipliers = multipliers;
+    backend.multiplier_count = 1;
+    backend.values_unavailable = [](void *) -> const char * {
+        return game.loaded ? nullptr : "cheats.values.unavailable";
+    };
+    backend.globals = globals;
+    backend.global_count = 1;
+    backend.list_members = [](void *, ZdbgCheatMember *out, int) {
+        out[0] = {1, "Shion", true};
+        out[1] = {2, "KOS-MOS", true};
+        return 2;
+    };
+    backend.member_values = values;
+    backend.member_value_count = 1;
+    backend.stats = stats;
+    backend.stat_count = 1;
+    backend.heal_party = [](void *) { return ++game.healed > 0; };
+    zdbg_cheats_register(&backend);
+
+    ZTEST_CHECK(settings_rows_category_present(*s, tab));
+    s->in_game = false; /* the launcher has no game to change */
+    ZTEST_CHECK(!settings_rows_category_present(*s, tab));
+    s->in_game = true;
+
+    /* No game loaded yet: the toggles and multipliers, and the reason why there are no values. */
+    bool values_shown = false;
+    for (const SettingsRow &row : settings_rows_list(s, tab))
+        values_shown = values_shown || row.name == "cheats.value.gold" || row.name == "cheats.target.label";
+    ZTEST_CHECK(!values_shown);
+    ZTEST_CHECK_EQ(cheat_row(s, tab, "cheats.values.unavailable").kind, SETTINGS_ROW_TEXT);
+
+    game.loaded = true;
+    for (const SettingsRow &row : settings_rows_list(s, tab)) {
+        ZTEST_CHECK(!starts(settings_row_name(row), "cheats."));
+        ZTEST_CHECK(!starts(settings_row_description(row), "cheats."));
+        ZTEST_CHECK(row.kind != SETTINGS_ROW_VALUE || !settings_row_value(s, row).empty());
+    }
+
+    const SettingsRow toggle = cheat_row(s, tab, "cheats.toggle.no_damage");
+    ZTEST_CHECK(!settings_row_can_step(s, toggle, -1) && settings_row_can_step(s, toggle, 1));
+    settings_row_step(s, toggle, 1);
+    ZTEST_CHECK(game.on);
+    ZTEST_CHECK(settings_row_can_step(s, toggle, -1) && !settings_row_can_step(s, toggle, 1));
+    settings_row_reset(s, toggle);
+    ZTEST_CHECK(!game.on);
+    settings_row_step(s, toggle, 1);
+    const SettingsRow off = cheat_row(s, tab, "cheats.action.disable_all");
+    ZTEST_CHECK_EQ(off.link, SETTINGS_LINK_CHEAT);
+    settings_row_run(off);
+    ZTEST_CHECK(!game.on);
+
+    const SettingsRow times = cheat_row(s, tab, "cheats.mult.exp");
+    ZTEST_CHECK_STR(settings_row_value(s, times).c_str(), "x1");
+    ZTEST_CHECK(!settings_row_can_step(s, times, -1));
+    while (settings_row_can_step(s, times, 1))
+        settings_row_step(s, times, 1);
+    ZTEST_CHECK_STR(settings_row_value(s, times).c_str(), "x10");
+    settings_row_run(cheat_row(s, tab, "cheats.action.reset_multipliers"));
+    ZTEST_CHECK_EQ(game.times, 1);
+
+    /* Money: a step is the cheat's amount, a held arrow takes more of them, and it has no default. */
+    const SettingsRow money = cheat_row(s, tab, "cheats.value.gold");
+    ZTEST_CHECK(settings_row_long(money) && !settings_row_can_reset(money));
+    settings_row_step(s, money, 1);
+    ZTEST_CHECK_STR(settings_row_value(s, money).c_str(), "2500");
+    settings_row_reset(s, money);
+    ZTEST_CHECK_EQ(game.money, 2500);
+    settings_row_step(s, money, 5);
+    ZTEST_CHECK_EQ(game.money, 5000);
+    ZTEST_CHECK(!settings_row_can_step(s, money, 1));
+
+    /* The whole party first, then each member. */
+    const SettingsRow target = cheat_row(s, tab, "cheats.target.label");
+    const SettingsRow exp = cheat_row(s, tab, "cheats.value.exp");
+    const SettingsRow hp = cheat_row(s, tab, "cheats.stat.max_hp");
+    ZTEST_CHECK(!settings_row_can_step(s, target, -1));
+    ZTEST_CHECK_STR(settings_row_value(s, exp).c_str(), "+1000");
+    ZTEST_CHECK_STR(settings_row_value(s, hp).c_str(), "\xC2\xB1"
+                                                       "100");
+    ZTEST_CHECK(!settings_row_can_step(s, exp, -1)); /* experience is only added */
+    settings_row_step(s, exp, 1);
+    ZTEST_CHECK(game.exp[0] == 1000 && game.exp[1] == 1000);
+    settings_row_step(s, target, 1);
+    settings_row_step(s, target, 1);
+    ZTEST_CHECK_STR(settings_row_value(s, target).c_str(), "KOS-MOS");
+    ZTEST_CHECK(!settings_row_can_step(s, target, 1));
+    ZTEST_CHECK_STR(settings_row_value(s, hp).c_str(), "200");
+    settings_row_step(s, hp, 1);
+    ZTEST_CHECK(game.hp[0] == 100 && game.hp[1] == 250);
+    ZTEST_CHECK(!settings_row_can_step(s, hp, 1) && settings_row_can_step(s, hp, -1));
+    settings_row_reset(s, target);
+    ZTEST_CHECK_STR(settings_row_value(s, target).c_str(), "All party");
+
+    settings_row_run(cheat_row(s, tab, "cheats.action.heal_party"));
+    ZTEST_CHECK_EQ(game.healed, 1);
+    /* The game goes back to its title while the page is open: nothing that was a value acts. */
+    game.loaded = false;
+    ZTEST_CHECK(!settings_row_enabled(s, money) && !settings_row_enabled(s, hp) && !settings_row_enabled(s, target));
+    settings_row_step(s, money, -1);
+    ZTEST_CHECK_EQ(game.money, 5000);
+    s->in_game = false;
 }
 
 } // namespace
@@ -516,6 +688,7 @@ int main(int argc, char **argv) {
     }
     ZTEST_CHECK(options > 0);
     ZTEST_CHECK_EQ(described, options);
+    cheats_tab(&s);
 
     input_stop(s.input);
     zcfg_registry_destroy(r);

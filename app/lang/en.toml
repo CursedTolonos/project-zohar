@@ -984,7 +984,7 @@
 "overlay.group.program" = "Program"
 "overlay.group.other" = "Other"
 
-# Cheats panel (F1 menu bar): runtime overrides, off by default each session.
+# Cheats (the panel of the F1 menu bar and the tab of the settings page): runtime overrides, off by default each session.
 "cheats.panel.title" = "Cheats"
 "cheats.panel.help" = "Runtime overrides for this play session. Every toggle and multiplier starts off each time the game launches."
 "cheats.tab.combat_field" = "Combat & Field"
@@ -1003,6 +1003,9 @@
 "cheats.action.subtract" = "Subtract"
 "cheats.target.label" = "Target"
 "cheats.target.all_party" = "All party"
+"cheats.target.help" = "Who the values below change: the whole party, or one member."
+"cheats.step.change" = "Left takes away %d and Right adds %d."
+"cheats.step.add" = "Right adds %d. It cannot be taken back."
 "cheats.values.unavailable" = "Load or start a game to edit values."
 "cheats.values.no_members" = "No editable party members are loaded yet."
 "cheats.stats.col_stat" = "Stat"

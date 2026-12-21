@@ -26,14 +26,45 @@
 
 namespace {
 
-enum { DISPLAY, GRAPHICS, SOUND, CONTROLS, GAMEPLAY, SAVES, ADVANCED, ACHIEVEMENT_LIST, ACHIEVEMENT_LIST_2, ACHIEVEMENT_LIST_3, ACHIEVEMENTS, CATEGORY_COUNT };
-const char *const kCategories[CATEGORY_COUNT] = {"display",  "graphics", "sound",   "controls",
-                                                 "gameplay", "saves",    "advanced", "achievement_list", "achievement_list_2",
-                                                 "achievement_list_3", "achievements"};
-const char *const kCategoryTitles[CATEGORY_COUNT] = {
-    "settings.group.display", "settings.group.graphics", "settings.group.audio",   "settings.group.input",
-    "settings.group.game",    "launcher.options.saves",  "settings.group.advanced", "settings.section.achievement_list", "settings.section.achievement_list",
-    "settings.section.achievement_list", "settings.section.achievement_options"};
+enum {
+    DISPLAY,
+    GRAPHICS,
+    SOUND,
+    CONTROLS,
+    GAMEPLAY,
+    SAVES,
+    CHEATS,
+    ADVANCED,
+    ACHIEVEMENT_LIST,
+    ACHIEVEMENT_LIST_2,
+    ACHIEVEMENT_LIST_3,
+    ACHIEVEMENTS,
+    CATEGORY_COUNT
+};
+const char *const kCategories[CATEGORY_COUNT] = {"display",
+                                                 "graphics",
+                                                 "sound",
+                                                 "controls",
+                                                 "gameplay",
+                                                 "saves",
+                                                 "cheats",
+                                                 "advanced",
+                                                 "achievement_list",
+                                                 "achievement_list_2",
+                                                 "achievement_list_3",
+                                                 "achievements"};
+const char *const kCategoryTitles[CATEGORY_COUNT] = {"settings.group.display",
+                                                     "settings.group.graphics",
+                                                     "settings.group.audio",
+                                                     "settings.group.input",
+                                                     "settings.group.game",
+                                                     "launcher.options.saves",
+                                                     "cheats.panel.title",
+                                                     "settings.group.advanced",
+                                                     "settings.section.achievement_list",
+                                                     "settings.section.achievement_list",
+                                                     "settings.section.achievement_list",
+                                                     "settings.section.achievement_options"};
 
 /* The layout of a category: the keys of its options, and with '#' first the text key of a section's head. */
 const char *const kDisplay[] = {"#settings.section.window",
@@ -679,6 +710,35 @@ void add_achievement_list(SettingsRows *s, std::vector<SettingsRow> *rows, int t
         add_game_achievements(s, rows, games[static_cast<size_t>(tab)].first);
 }
 
+/* The cheats of the running game, which the F1 menu has too. None of them is a setting: they last until the game
+ * is quit. */
+void add_cheats(std::vector<SettingsRow> *rows) {
+    std::vector<ZdbgCheatRow> cheats(static_cast<size_t>(zdbg_cheats_rows(nullptr, 0)));
+    zdbg_cheats_rows(cheats.data(), static_cast<int>(cheats.size()));
+    rows->push_back(named_row(SETTINGS_ROW_TEXT, "cheats.panel.help"));
+    for (const ZdbgCheatRow &cheat : cheats) {
+        const bool runs = cheat.kind == ZDBG_CHEAT_ROW_TOGGLES_OFF || cheat.kind == ZDBG_CHEAT_ROW_MULTIPLIERS_RESET ||
+                          cheat.kind == ZDBG_CHEAT_ROW_HEAL;
+        SettingsRow row = named_row(cheat.kind == ZDBG_CHEAT_ROW_HEAD   ? SETTINGS_ROW_HEAD
+                                    : cheat.kind == ZDBG_CHEAT_ROW_NOTE ? SETTINGS_ROW_TEXT
+                                    : runs                              ? SETTINGS_ROW_LINK
+                                                                        : SETTINGS_ROW_VALUE,
+                                    cheat.label_key, runs ? SETTINGS_LINK_CHEAT : SETTINGS_LINK_NONE);
+        row.cheat = cheat;
+        if (cheat.help_key)
+            row.about = ui_text(cheat.help_key);
+        /* What the arrows of a value do, since nothing else says how far a step goes. */
+        bool add_only = false;
+        if (const int amount = zdbg_cheat_amount(&cheat, &add_only)) {
+            char text[256];
+            std::snprintf(text, sizeof(text), ui_text(add_only ? "cheats.step.add" : "cheats.step.change"), amount,
+                          amount);
+            row.about += (row.about.empty() ? "" : "\n\n") + std::string(text);
+        }
+        rows->push_back(std::move(row));
+    }
+}
+
 void add_licenses(SettingsRows *s, std::vector<SettingsRow> *rows) {
     rows->push_back(named_row(SETTINGS_ROW_ITEM, "Project Zohar", SETTINGS_LINK_LICENSES));
     rows->back().text = ZOHAR_VERSION;
@@ -1001,6 +1061,8 @@ bool settings_rows_achievement_list(int index) {
 bool settings_rows_category_present(const SettingsRows &s, int index) {
     if (!settings_rows_category(index))
         return false;
+    if (index == CHEATS)
+        return s.in_game && zdbg_cheats_present();
     /* The first list's tab stays when there is no game to name. */
     return !settings_rows_achievement_list(index) || index == ACHIEVEMENT_LIST ||
            index - ACHIEVEMENT_LIST < static_cast<int>(listed_games(s).size());
@@ -1050,6 +1112,10 @@ std::vector<SettingsRow> settings_rows_list(SettingsRows *s, int category) {
             rows.push_back(named_row(SETTINGS_ROW_LINK, "launcher.options.saves_files"));
             rows.back().page = SETTINGS_PAGE_SAVES;
         }
+        break;
+    case CHEATS:
+        if (settings_rows_category_present(*s, category))
+            add_cheats(&rows);
         break;
     case ACHIEVEMENT_LIST:
     case ACHIEVEMENT_LIST_2:
@@ -1189,7 +1255,32 @@ bool settings_row_live(const SettingsRow &row) {
     return !std::strcmp(zsettings_group(row.option, section, sizeof(section)), "graphics");
 }
 
+/* The value of a cheat. A member's value has no single one while the whole party is the target: the row then
+ * says what a step does to each. */
+static std::string cheat_value(const ZdbgCheatRow &cheat) {
+    char text[64] = "";
+    int64_t value = 0;
+    if (cheat.kind == ZDBG_CHEAT_ROW_TARGET) {
+        zdbg_cheat_target_name(text, sizeof(text));
+        return text;
+    }
+    if (zdbg_cheat_value(&cheat, &value)) {
+        if (cheat.kind == ZDBG_CHEAT_ROW_TOGGLE)
+            return on_off(value != 0);
+        std::snprintf(text, sizeof(text), cheat.kind == ZDBG_CHEAT_ROW_MULTIPLIER ? "x%lld" : "%lld",
+                      static_cast<long long>(value));
+        return text;
+    }
+    if (!zdbg_cheat_enabled(&cheat))
+        return "\xE2\x80\x94";
+    bool add_only = false;
+    const int amount = zdbg_cheat_amount(&cheat, &add_only);
+    return (add_only ? "+" : "\xC2\xB1") + std::to_string(amount);
+}
+
 std::string settings_row_value(SettingsRows *s, const SettingsRow &row) {
+    if (row.cheat.kind != ZDBG_CHEAT_ROW_NONE)
+        return cheat_value(row.cheat);
     if (row.kind == SETTINGS_ROW_ITEM && row.page == SETTINGS_PAGE_SOURCES) {
         const int family =
             input_profile_family(s->input, row.program.empty() ? s->device : std::string(ZI_PROFILE_GAMEPAD));
@@ -1250,12 +1341,16 @@ bool settings_row_enabled(SettingsRows *s, const SettingsRow &row) {
     if (row.kind == SETTINGS_ROW_HEAD || row.kind == SETTINGS_ROW_BIND_HEAD || row.kind == SETTINGS_ROW_TEXT ||
         row.off)
         return false;
+    if (row.cheat.kind != ZDBG_CHEAT_ROW_NONE)
+        return zdbg_cheat_enabled(&row.cheat);
     return !row.option || zsettings_enabled(s->registry, row.option);
 }
 
 bool settings_row_can_step(SettingsRows *s, const SettingsRow &row, int direction) {
     if (row.kind != SETTINGS_ROW_VALUE || !settings_row_enabled(s, row))
         return false;
+    if (row.cheat.kind != ZDBG_CHEAT_ROW_NONE)
+        return zdbg_cheat_can_step(&row.cheat, direction);
     if (row.link == SETTINGS_LINK_PORTABLE)
         return direction > 0 ? !portable_mode_marker_exists() : portable_mode_marker_exists();
     if (row.option)
@@ -1288,6 +1383,8 @@ bool settings_row_long(const SettingsRow &row) {
     const double many = 30.0; /* a shorter scale is walked through at the pace of a list */
     if (const Tuning *t = tuning_of(row.tuning))
         return t->max - t->min > many;
+    if (zdbg_cheat_amount(&row.cheat, nullptr))
+        return true;
     const ZcfgOption *o = row.option;
     if (row.kind != SETTINGS_ROW_VALUE || !o || is(o, "video.display"))
         return false;
@@ -1307,6 +1404,10 @@ int settings_row_step(SettingsRows *s, const SettingsRow &row, int direction) {
     }
     if (row.kind != SETTINGS_ROW_VALUE || !settings_row_enabled(s, row))
         return SETTINGS_LINK_NONE;
+    if (row.cheat.kind != ZDBG_CHEAT_ROW_NONE) {
+        zdbg_cheat_step(&row.cheat, direction);
+        return SETTINGS_LINK_NONE;
+    }
     if (row.link == SETTINGS_LINK_PORTABLE)
         return settings_row_can_step(s, row, direction) ? SETTINGS_LINK_PORTABLE : SETTINGS_LINK_NONE;
     const int size = std::max(1, std::abs(direction));
@@ -1348,9 +1449,21 @@ int settings_row_step(SettingsRows *s, const SettingsRow &row, int direction) {
     return SETTINGS_LINK_NONE;
 }
 
+void settings_row_run(const SettingsRow &row) {
+    zdbg_cheat_run(&row.cheat);
+}
+
+bool settings_row_can_reset(const SettingsRow &row) {
+    return row.cheat.kind == ZDBG_CHEAT_ROW_NONE || zdbg_cheat_can_reset(&row.cheat);
+}
+
 void settings_row_reset(SettingsRows *s, const SettingsRow &row) {
     if (!settings_row_enabled(s, row))
         return;
+    if (row.cheat.kind != ZDBG_CHEAT_ROW_NONE) {
+        zdbg_cheat_reset(&row.cheat);
+        return;
+    }
     if (is(row.option, "video.display")) {
         if (ZcfgOption *name = zcfg_find(s->registry, "video.display_name"))
             zcfg_reset(name);

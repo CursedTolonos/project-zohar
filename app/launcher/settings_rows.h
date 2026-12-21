@@ -11,6 +11,7 @@
 #include "save_files.h"
 
 #include "zohar/zcfg.h"
+#include "zohar/zdbg_cheats.h"
 
 #include <functional>
 #include <string>
@@ -32,20 +33,21 @@ enum SettingsRowKind {
 /* What a row asks of the launcher when it is chosen. */
 enum SettingsLink {
     SETTINGS_LINK_NONE = 0,
-    SETTINGS_LINK_FONT,     /* choose the font file */
-    SETTINGS_LINK_DUMP,     /* choose the folder of the dumped images */
-    SETTINGS_LINK_PROFILES,    /* make, copy, rename or delete control profiles */
-    SETTINGS_LINK_ADD,         /* one more key or button for the page's control */
-    SETTINGS_LINK_COMBINATION, /* and one more pair of them */
-    SETTINGS_LINK_CLEAR,       /* none of them */
-    SETTINGS_LINK_DEFAULT,     /* the page's control, the device's bindings or the program's controls as they came */
-    SETTINGS_LINK_IMPORT,   /* import saves into the row's game */
-    SETTINGS_LINK_EXPORT,   /* export the row's save */
-    SETTINGS_LINK_EXPORT_ALL, /* export every save of the row's game into a card image */
-    SETTINGS_LINK_LICENSES, /* open the row's folder of licenses */
-    SETTINGS_LINK_ACCOUNT,  /* sign in to RetroAchievements, or out */
-    SETTINGS_LINK_PORTABLE,  /* toggle portable.txt beside the executable */
-    SETTINGS_LINK_CHECK_UPDATES /* ask GitHub now whether a newer release is out (update.h) */
+    SETTINGS_LINK_FONT,          /* choose the font file */
+    SETTINGS_LINK_DUMP,          /* choose the folder of the dumped images */
+    SETTINGS_LINK_PROFILES,      /* make, copy, rename or delete control profiles */
+    SETTINGS_LINK_ADD,           /* one more key or button for the page's control */
+    SETTINGS_LINK_COMBINATION,   /* and one more pair of them */
+    SETTINGS_LINK_CLEAR,         /* none of them */
+    SETTINGS_LINK_DEFAULT,       /* the page's control, the device's bindings or the program's controls as they came */
+    SETTINGS_LINK_IMPORT,        /* import saves into the row's game */
+    SETTINGS_LINK_EXPORT,        /* export the row's save */
+    SETTINGS_LINK_EXPORT_ALL,    /* export every save of the row's game into a card image */
+    SETTINGS_LINK_LICENSES,      /* open the row's folder of licenses */
+    SETTINGS_LINK_ACCOUNT,       /* sign in to RetroAchievements, or out */
+    SETTINGS_LINK_PORTABLE,      /* toggle portable.txt beside the executable */
+    SETTINGS_LINK_CHECK_UPDATES, /* ask GitHub now whether a newer release is out (update.h) */
+    SETTINGS_LINK_CHEAT          /* settings_row_run: a cheat that acts once */
 };
 
 /* A list of rows: a category, or a page that one of its rows opens and that Back leaves. */
@@ -92,6 +94,7 @@ struct SettingsRow {
     bool locked = false;               /* an achievement not unlocked yet */
     std::string note;                  /* the line under an achievement: when it was unlocked, how rare it is */
     std::string picture;               /* an achievement's picture file */
+    ZdbgCheatRow cheat = {};           /* a cheat of the running game, of the kind NONE for any other row */
 };
 
 /* The saves of a game. ready: its data are there, and with them the saves' folder. */
@@ -133,6 +136,7 @@ std::string settings_rows_category_title(const SettingsRows &s, int index);
 /* The first of the Achievements screen's tabs: a tab for each game's list, then its settings. */
 int settings_rows_achievements(void);
 bool settings_rows_achievement_list(int index);
+/* Whether the category has a tab: a game's achievement list needs the game, the cheats a running game with some. */
 bool settings_rows_category_present(const SettingsRows &s, int index);
 /* The rows of a category. Reads the displays again. */
 std::vector<SettingsRow> settings_rows_list(SettingsRows *s, int category);
@@ -163,6 +167,10 @@ bool settings_row_long(const SettingsRow &row);
  * direction goes to the next multiple of that many of them. Stops at the ends. Returns a link when the step
  * needs the launcher (a file to choose), else SETTINGS_LINK_NONE. */
 int settings_row_step(SettingsRows *s, const SettingsRow &row, int direction);
+/* Does what a row with SETTINGS_LINK_CHEAT says. */
+void settings_row_run(const SettingsRow &row);
+/* Whether the row has a default to go back to: a cheat that adds to a value of the game has none. */
+bool settings_row_can_reset(const SettingsRow &row);
 /* Back to the default, this row alone. */
 void settings_row_reset(SettingsRows *s, const SettingsRow &row);
 /* Which side of a two-column binding row settings_row_clear clears. */

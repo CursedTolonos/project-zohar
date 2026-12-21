@@ -19,6 +19,8 @@ namespace {
 /* What can change by itself (a gamepad that is connected, a setting of a running game) is read again
  * this often, when the launcher draws at all. */
 const uint64_t kReadAgainNs = 500000000ull;
+/* How long a changed cheat is read at each drawing: the game takes it at its next turn. */
+const uint64_t kCheatNs = 250000000ull;
 /* The widths of a value and of a binding, in rem (ui/launcher.rcss). */
 const float kValueWidth = 18.6f, kValueWidthInGame = 16.6f, kBindWidth = 13.0f, kItemWidth = 34.0f,
             kPathWidth = 13.0f, kFontWidth = 9.8f, kPathLessInGame = 2.0f;
@@ -77,6 +79,7 @@ struct LauncherSettings {
     SettingsRow link_row;
     bool stale = true;
     uint64_t read_ns = 0;
+    uint64_t cheat_until = 0;
     int pressed = -1;
     uint64_t pressed_until = 0;
     int listening = -1; /* the row that waits for a key or button */
@@ -329,6 +332,21 @@ bool same_row(const SettingsRow &a, const SettingsRow &b) {
            a.control == b.control;
 }
 
+bool shows_cheats(const LauncherSettings *s) {
+    return s->page.kind == SETTINGS_PAGE_CATEGORY &&
+           std::any_of(s->shown.begin(), s->shown.end(),
+                       [](const Shown &shown) { return shown.row.cheat.kind != ZDBG_CHEAT_ROW_NONE; });
+}
+
+/* Whether the cheats on the page are no longer those of the game: it loaded a save, or went back to its title. */
+bool cheats_changed(LauncherSettings *s) {
+    if (!shows_cheats(s))
+        return false;
+    const std::vector<SettingsRow> now = settings_rows_list(&s->rows, s->page.category);
+    return !std::equal(now.begin(), now.end(), s->shown.begin(), s->shown.end(),
+                       [](const SettingsRow &row, const Shown &shown) { return same_row(row, shown.row); });
+}
+
 /* Builds the rows of the page and puts the focus on the first one that can be chosen from index focus on,
  * else on the last one before it. */
 void show_page(LauncherSettings *s, int focus, float scroll) {
@@ -425,6 +443,11 @@ bool controls_link(LauncherSettings *s, const SettingsRow &row) {
 
 ZcfgOption *account_option(LauncherSettings *s);
 
+void read_cheats(LauncherSettings *s) {
+    s->stale = true;
+    s->cheat_until = zp_time_ns() + kCheatNs;
+}
+
 void choose(LauncherSettings *s) {
     if (s->focus < 0)
         return;
@@ -452,6 +475,9 @@ void choose(LauncherSettings *s) {
     } else if (row.link == SETTINGS_LINK_ACCOUNT) {
         const ZcfgOption *user = account_option(s);
         ask(s, user && zcfg_get_string(user)[0] ? ASK_ACCOUNT_OUT : ASK_ACCOUNT_NAME);
+    } else if (row.link == SETTINGS_LINK_CHEAT) {
+        settings_row_run(row);
+        read_cheats(s);
     } else if (row.link != SETTINGS_LINK_NONE) {
         s->link = row.link;
         s->link_row = row;
@@ -468,6 +494,8 @@ void step_value(LauncherSettings *s, int direction) {
         s->link_row = row;
     }
     s->stale = true;
+    if (row.cheat.kind != ZDBG_CHEAT_ROW_NONE)
+        read_cheats(s);
     /* Another profile or device has other rows under it. */
     if (row.setting == SETTINGS_CONTROL_DEVICE || row.setting == SETTINGS_CONTROL_EDIT)
         launcher_settings_reload(s);
@@ -949,7 +977,7 @@ std::string launcher_settings_reset_text(const LauncherSettings *s) {
         return !zcfg_get_string(row.option)[0]       ? ""
                : row.link == SETTINGS_LINK_FONT ? ui_text("launcher.options.default")
                                                 : ui_text("launcher.controls.clear");
-    if (row.kind == SETTINGS_ROW_LINK || row.link != SETTINGS_LINK_NONE)
+    if (row.kind == SETTINGS_ROW_LINK || row.link != SETTINGS_LINK_NONE || !settings_row_can_reset(row))
         return "";
     const bool defaults = s->page.kind != SETTINGS_PAGE_SAVES && s->page.kind != SETTINGS_PAGE_LICENSES;
     return defaults ? ui_text("launcher.options.default") : "";
@@ -1155,7 +1183,7 @@ void launcher_settings_update(LauncherSettings *s, uint64_t now_ns) {
     }
     if (s->pressed >= 0 && now_ns >= s->pressed_until)
         press(s, -1, 0);
-    if (s->stale || now_ns - s->read_ns >= kReadAgainNs) {
+    if (s->stale || now_ns < s->cheat_until || now_ns - s->read_ns >= kReadAgainNs) {
         s->stale = false;
         s->read_ns = now_ns;
         if (s->page.kind == SETTINGS_PAGE_CONTROLS && s->listening < 0) {
@@ -1165,6 +1193,8 @@ void launcher_settings_update(LauncherSettings *s, uint64_t now_ns) {
                 launcher_settings_reload(s);
             }
         }
+        if (cheats_changed(s))
+            launcher_settings_reload(s);
         write_rows(s, false);
     }
     launcher_list_mark_edges(s->list);
@@ -1175,6 +1205,10 @@ bool launcher_settings_moving(const LauncherSettings *s) {
         return true; /* the answer arrives in a later frame */
     if (!s->shown_category)
         return false;
+    /* The game goes on behind the page and changes what the cheats read, with nothing pressed. */
+    const uint64_t now = zp_time_ns();
+    if (now < s->cheat_until || (shows_cheats(s) && now - s->read_ns >= kReadAgainNs))
+        return true;
     return s->lists_wanted || s->rows.lists_fetching || s->stale || s->pressed >= 0 || s->listening >= 0 ||
            launcher_list_scrolled(s->list);
 }

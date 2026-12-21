@@ -31,6 +31,7 @@ When the panels are shown, a menu bar runs along the top of the window. It has o
 | Program | Memory and the Console |
 | Other | Panels registered without a group |
 | Layout | Named sets of panels, "Close every panel", "Put the panels back in their first places" |
+| Cheats | The running game's cheats, which the settings page has as a tab of its own for the gamepad |
 | Settings | Opens the in-game settings page (the same page as Escape) |
 
 A group appears only when it has at least one panel that may be shown. Panels meant for developers carry a small "dev" tag in the menu and have English texts. Panels meant for testers have texts in the interface language and a (?) mark at the top whose tooltip says what the panel is for. Many rows inside a tester panel also have a tooltip that says what the figure measures and what is normal for it.

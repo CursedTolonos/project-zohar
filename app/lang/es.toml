@@ -982,7 +982,7 @@
 "overlay.group.program" = "Programa"
 "overlay.group.other" = "Otros"
 
-# Panel de trucos (barra de menú F1): ajustes temporales de sesión, desactivados por defecto al arrancar.
+# Trucos (el panel de la barra de menú F1 y la pestaña de los ajustes en el juego): ajustes temporales de sesión, desactivados por defecto al arrancar.
 "cheats.panel.title" = "Trucos"
 "cheats.panel.help" = "Ajustes temporales para esta sesión. Todos los trucos y multiplicadores arrancan desactivados cada vez que inicias el juego."
 "cheats.tab.combat_field" = "Combate y campo"
@@ -1001,6 +1001,9 @@
 "cheats.action.subtract" = "Restar"
 "cheats.target.label" = "Objetivo"
 "cheats.target.all_party" = "Todo el grupo"
+"cheats.target.help" = "A quién cambian los valores de abajo: a todo el grupo o a un personaje."
+"cheats.step.change" = "Izquierda resta %d y derecha suma %d."
+"cheats.step.add" = "Derecha suma %d. No se puede deshacer."
 "cheats.values.unavailable" = "Carga o inicia una partida para modificar valores."
 "cheats.values.no_members" = "Todavía no hay personajes editables cargados."
 "cheats.stats.col_stat" = "Estadística"

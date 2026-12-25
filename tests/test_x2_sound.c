@@ -1082,38 +1082,69 @@ static void test_pitch_bend_vibrato_tune_porta(void) {
 }
 
 static void test_choke_and_polyphony(void) {
-    /* Same-note polyphony when group == 0: two strikes produce two voices, each note_off releases one. */
-    reset_channel_for_extra(SE_UNIT, 0, 0);
-    x2_snd_midi(SE_UNIT, message(0x90, 60, 127));
-    x2_snd_midi(SE_UNIT, message(0x90, 60, 127));
+    /* Same-note polyphony of the music when group == 0: two strikes produce two voices, each note_off releases one. */
+    reset_channel_for_extra(MUSIC_UNIT, 0, 0);
+    x2_snd_midi(MUSIC_UNIT, message(0x90, 60, 127));
+    x2_snd_midi(MUSIC_UNIT, message(0x90, 60, 127));
     render_peak(480);
     CHECK_INT(active_voices(), 2);
-    x2_snd_midi(SE_UNIT, message(0x80, 60, 0));
+    x2_snd_midi(MUSIC_UNIT, message(0x80, 60, 0));
     render_peak(48000);
     CHECK_INT(active_voices(), 1);
-    x2_snd_midi(SE_UNIT, message(0x80, 60, 0));
+    x2_snd_midi(MUSIC_UNIT, message(0x80, 60, 0));
     render_peak(48000);
     CHECK_INT(active_voices(), 0);
 
     /* Two-layer same-note polyphony: first note_off releases only the first stereo pair. */
-    x2_snd_midi(SE_UNIT, message(0x90, 4, 127)); /* key 4 = 2 layers */
-    x2_snd_midi(SE_UNIT, message(0x90, 4, 127));
+    x2_snd_midi(MUSIC_UNIT, message(0x90, 4, 127)); /* key 4 = 2 layers */
+    x2_snd_midi(MUSIC_UNIT, message(0x90, 4, 127));
     render_peak(480);
     CHECK_INT(active_voices(), 4);
-    x2_snd_midi(SE_UNIT, message(0x80, 4, 0));
+    x2_snd_midi(MUSIC_UNIT, message(0x80, 4, 0));
     render_peak(48000);
     CHECK_INT(active_voices(), 2);
-    x2_snd_midi(SE_UNIT, message(0x80, 4, 0));
+    x2_snd_midi(MUSIC_UNIT, message(0x80, 4, 0));
     render_peak(48000);
     CHECK_INT(active_voices(), 0);
 
     /* Exclusive choke group (KEYp +0x0B = 1): note 3 chokes one-shot note 2 on the same channel. */
-    x2_snd_midi(SE_UNIT, message(0x90, 2, 127)); /* key 2: group 1, one-shot looping */
-    x2_snd_midi(SE_UNIT, message(0x80, 2, 0));   /* one-shot ignores note_off */
+    x2_snd_midi(MUSIC_UNIT, message(0x90, 2, 127)); /* key 2: group 1, one-shot looping */
+    x2_snd_midi(MUSIC_UNIT, message(0x80, 2, 0));   /* one-shot ignores note_off */
     render_peak(4800);
     CHECK_INT(active_voices(), 1);
-    x2_snd_midi(SE_UNIT, message(0x90, 3, 127)); /* key 3: group 1 -> chokes note 2 */
-    x2_snd_midi(SE_UNIT, message(0x80, 3, 0));
+    x2_snd_midi(MUSIC_UNIT, message(0x90, 3, 127)); /* key 3: group 1 -> chokes note 2 */
+    x2_snd_midi(MUSIC_UNIT, message(0x80, 3, 0));
+    render_peak(48000);
+    CHECK_INT(active_voices(), 0);
+}
+
+/* The game may start a sound effect several times and stop it once: nothing may sound on. */
+static void test_effect_restart(void) {
+    static const struct {
+        int note, voices;
+    } keys[] = {{60, 1}, {4, 2}, {2, 1}}; /* a loop, a loop on two layers, a loop with the one-shot mark */
+    size_t i;
+    int strike;
+
+    reset_channel_for_extra(SE_UNIT, 0, 0);
+    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        for (strike = 0; strike < 4; strike++) {
+            x2_snd_midi(SE_UNIT, message(0x90, keys[i].note, 127));
+            render_peak(48000);
+            CHECK_INT(active_voices(), keys[i].voices);
+        }
+        x2_snd_midi(SE_UNIT, message(0x80, keys[i].note, 0));
+        render_peak(48000);
+        CHECK_INT(active_voices(), 0);
+    }
+
+    /* One-shots that end by themselves still overlap and ignore the note off. */
+    send_note(SE_UNIT, SE_CHANNEL, 0, NOTE_ONE_SHOT);
+    render_peak(480);
+    send_note(SE_UNIT, SE_CHANNEL, 0, NOTE_ONE_SHOT);
+    x2_snd_midi(SE_UNIT, message(0x80 | SE_CHANNEL, NOTE_ONE_SHOT, 0));
+    render_peak(480);
+    CHECK_INT(active_voices(), 2);
     render_peak(48000);
     CHECK_INT(active_voices(), 0);
 }
@@ -1123,12 +1154,12 @@ static void test_cores_and_priority(void) {
     int found_high_pitch;
 
     /* Core 0 (voices 0..23) vs Core 1 (voices 24..47) routing by (layer->mode & 1). */
-    reset_channel_for_extra(SE_UNIT, 0, 0); /* key 0 -> Core 0 */
-    reset_channel_for_extra(SE_UNIT, 1, 1); /* key 1 -> Core 1 */
-    x2_snd_midi(SE_UNIT, message(0x90 | 0, 60, 127));
+    reset_channel_for_extra(MUSIC_UNIT, 0, 0); /* key 0 -> Core 0 */
+    reset_channel_for_extra(MUSIC_UNIT, 1, 1); /* key 1 -> Core 1 */
+    x2_snd_midi(MUSIC_UNIT, message(0x90 | 0, 60, 127));
     CHECK_INT(active_voices_in_core(0), 1);
     CHECK_INT(active_voices_in_core(1), 0);
-    x2_snd_midi(SE_UNIT, message(0x90 | 1, 60, 127));
+    x2_snd_midi(MUSIC_UNIT, message(0x90 | 1, 60, 127));
     CHECK_INT(active_voices_in_core(0), 1);
     CHECK_INT(active_voices_in_core(1), 1);
     x2_snd_all_sound_off();
@@ -1137,19 +1168,19 @@ static void test_cores_and_priority(void) {
 
     /* Priority polarity: 0 = highest, 127 = lowest. Fill Core 0 with 23 prio-0 voices and 1 prio-127
      * voice (at note 72 = 2x pitch). A prio-64 note must steal the prio-127 voice. */
-    reset_channel_for_extra(SE_UNIT, 0, 0);
-    reset_channel_for_extra(SE_UNIT, 1, 0);
-    reset_channel_for_extra(SE_UNIT, 2, 0);
-    x2_snd_set_channel_priority(SE_UNIT, 0, 0);
-    x2_snd_set_channel_priority(SE_UNIT, 1, 127);
-    x2_snd_set_channel_priority(SE_UNIT, 2, 64);
+    reset_channel_for_extra(MUSIC_UNIT, 0, 0);
+    reset_channel_for_extra(MUSIC_UNIT, 1, 0);
+    reset_channel_for_extra(MUSIC_UNIT, 2, 0);
+    x2_snd_set_channel_priority(MUSIC_UNIT, 0, 0);
+    x2_snd_set_channel_priority(MUSIC_UNIT, 1, 127);
+    x2_snd_set_channel_priority(MUSIC_UNIT, 2, 64);
     for (i = 0; i < 23; i++)
-        x2_snd_midi(SE_UNIT, message(0x90 | 0, 60, 127));
-    x2_snd_midi(SE_UNIT, message(0x90 | 1, 72, 127)); /* unique pitch 2 * ZA_PITCH_UNITY */
+        x2_snd_midi(MUSIC_UNIT, message(0x90 | 0, 60, 127));
+    x2_snd_midi(MUSIC_UNIT, message(0x90 | 1, 72, 127)); /* unique pitch 2 * ZA_PITCH_UNITY */
     CHECK_INT(active_voices_in_core(0), 24);
     CHECK_INT(active_voices_in_core(1), 0);
 
-    x2_snd_midi(SE_UNIT, message(0x90 | 2, 60, 127)); /* steals prio-127 voice */
+    x2_snd_midi(MUSIC_UNIT, message(0x90 | 2, 60, 127)); /* steals prio-127 voice */
     CHECK_INT(active_voices_in_core(0), 24);
     found_high_pitch = 0;
     for (i = 0; i < ZA_VOICES_PER_CORE; i++) {
@@ -1165,9 +1196,9 @@ static void test_cores_and_priority(void) {
     x2_snd_all_sound_off();
     render_peak(4800);
     for (i = 0; i < ZA_VOICES_PER_CORE; i++)
-        x2_snd_midi(SE_UNIT, message(0x90 | 0, 60, 127));
+        x2_snd_midi(MUSIC_UNIT, message(0x90 | 0, 60, 127));
     CHECK_INT(active_voices_in_core(0), 24);
-    x2_snd_midi(SE_UNIT, message(0x90 | 1, 72, 127)); /* prio 127 still steals oldest prio-0 voice */
+    x2_snd_midi(MUSIC_UNIT, message(0x90 | 1, 72, 127)); /* prio 127 still steals oldest prio-0 voice */
     found_high_pitch = 0;
     for (i = 0; i < ZA_VOICES_PER_CORE; i++) {
         ZaVoiceInfo info;
@@ -1178,9 +1209,9 @@ static void test_cores_and_priority(void) {
     }
     CHECK_INT(found_high_pitch, 1);
 
-    x2_snd_set_channel_priority(SE_UNIT, 0, 0);
-    x2_snd_set_channel_priority(SE_UNIT, 1, 0);
-    x2_snd_set_channel_priority(SE_UNIT, 2, 0);
+    x2_snd_set_channel_priority(MUSIC_UNIT, 0, 0);
+    x2_snd_set_channel_priority(MUSIC_UNIT, 1, 0);
+    x2_snd_set_channel_priority(MUSIC_UNIT, 2, 0);
     x2_snd_all_sound_off();
     render_peak(4800);
     CHECK_INT(active_voices(), 0);
@@ -1363,6 +1394,7 @@ int main(void) {
     test_reverb_unified_and_core_split();
     test_pitch_bend_vibrato_tune_porta();
     test_choke_and_polyphony();
+    test_effect_restart();
     test_cores_and_priority();
     test_sequence_loop_sustain_and_fast_stop();
     test_adx_mono_and_resample();

@@ -340,7 +340,9 @@ static void layer_start(int unit, int channel, int note, int velocity, int slot,
     v->used = true;
     v->held = true;
     v->released = false;
-    v->one_shot = layer->one_shot != 0;
+    /* A one-shot key plays to the end of its sample. Some effects of the field banks have the mark over a
+     * sample that loops, which has no end: those stop at their note off, or they would sound for good. */
+    v->one_shot = layer->one_shot != 0 && (unit == X2_SND_MUSIC_UNIT || !sample->loops);
     v->unit = (uint8_t)unit;
     v->channel = (uint8_t)channel;
     v->note = (uint8_t)note;
@@ -411,6 +413,21 @@ static void note_off(int unit, int channel, int note) {
     }
 }
 
+/* A sound effect that sounds until its note off has one instance: the game may start it several times and stop
+ * it once, so an instance left behind would sound for good. Music keeps every strike. */
+static void effect_restart(int unit, int channel, int note) {
+    int voice;
+
+    if (unit == X2_SND_MUSIC_UNIT)
+        return;
+    for (voice = 0; voice < X2_SND_VOICES; voice++) {
+        const X2SndVoice *v = &x2_snd.voices[voice];
+
+        if (v->used && v->held && !v->one_shot && v->unit == unit && v->channel == channel && v->note == note)
+            voice_release(voice);
+    }
+}
+
 static void note_on(int unit, int channel, int note, int velocity, int player) {
     X2SndChannel *ch = &x2_snd.units[unit].channels[channel];
     const X2SndBankSlot *bank;
@@ -443,6 +460,7 @@ static void note_on(int unit, int channel, int note, int velocity, int player) {
         channel_choke(unit, channel, key->layer[0].group);
     if (play1)
         channel_choke(unit, channel, key->layer[1].group);
+    effect_restart(unit, channel, note);
     note_id = ++x2_snd.next_note_id;
     if (play0)
         layer_start(unit, channel, note, velocity, ch->bank, program, &key->layer[0], 0, player, note_id);

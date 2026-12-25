@@ -20,6 +20,7 @@ typedef struct X2SndSample {
     uint8_t root_key; /* the note at which the sample plays at its own rate */
     int8_t fine_tune; /* sample fine tune (+0x0B), subtracted in pitch calculation */
     bool silent;      /* a placeholder ("-- no sample --"): its data is not ADPCM */
+    bool loops;       /* the first block that ends the data repeats: a voice never ends by itself */
 } X2SndSample;
 
 typedef struct X2SndLayer {
@@ -35,6 +36,7 @@ typedef struct X2SndKey {
 } X2SndKey;
 
 #define X2_SND_NOTE_SILENT 0xFFFF
+#define X2_SND_MUSIC_UNIT 0 /* the other units play the sound effects */
 
 typedef struct X2SndProgram {
     uint8_t volume;

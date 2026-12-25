@@ -13,9 +13,23 @@
 
 #undef printf
 
+/* The memory before the table may only be looked at without the address checker. */
+#if defined(__SANITIZE_ADDRESS__)
+#define TEST_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define TEST_ASAN 1
+#endif
+#endif
+#ifndef TEST_ASAN
+#define TEST_ASAN 0
+#endif
+
 int x2_objxDisableFlags(SbThread *thread);
 int x2_objxEnableFlags(SbThread *thread);
 int x2_objxSetPair(SbThread *thread);
+int x2_objxSetParent(SbThread *thread);
+int x2_uwamonoSetTarget(int index, int target, short flag);
 int x2_setStepMove(SbThread *thread);
 
 #define KEY_PRESENT 101
@@ -48,6 +62,9 @@ int main(void) {
     const int set_missing[] = {KEY_MISSING, FLAG_OTHER};
     const int pair_missing[] = {KEY_PRESENT, KEY_MISSING};
     const int steps_missing[] = {KEY_MISSING, 10, 100};
+    const int set_kind[] = {KEY_MISSING, FLAG_TARGET, MAP_KIND_MODEL};
+    const int clear_kind[] = {KEY_MISSING, FLAG_TARGET, MAP_KIND_MODEL};
+    const int attach_missing[] = {KEY_PRESENT, KEY_MISSING, 1};
     static UwamonoRecord kept;
     UwamonoRecord *record = &x2_uwamonoRecords[3];
 
@@ -64,7 +81,7 @@ int main(void) {
     /* The table and, where the build allows a look, the memory before it stay as they are. */
     kept = *record;
     {
-#if !defined(__SANITIZE_ADDRESS__) && !__has_feature(address_sanitizer)
+#if !TEST_ASAN
         volatile unsigned int *before =
             (volatile unsigned int *)((uintptr_t)&x2_uwamonoRecords[0].flags - sizeof(UwamonoRecord));
         unsigned int saved = *before;
@@ -74,7 +91,7 @@ int main(void) {
         ZTEST_CHECK_EQ(call(x2_objxDisableFlags, 2, clear_missing), 1);
         ZTEST_CHECK_EQ(call(x2_objxEnableFlags, 2, set_missing), 1);
         ZTEST_CHECK_EQ(call(x2_setStepMove, 3, steps_missing), 1);
-#if !defined(__SANITIZE_ADDRESS__) && !__has_feature(address_sanitizer)
+#if !TEST_ASAN
         ZTEST_CHECK_EQ(*before, FLAG_TARGET);
         *before = saved;
 #endif
@@ -85,6 +102,40 @@ int main(void) {
     record->partnerLink = 5;
     ZTEST_CHECK_EQ(call(x2_objxSetPair, 2, pair_missing), 1);
     ZTEST_CHECK_EQ(record->partnerLink, -1);
+
+    /* With a kind as the third argument the key does not matter: the call goes over every record of the kind. */
+    record->flags = 0;
+    ZTEST_CHECK_EQ(call(x2_objxEnableFlags, 3, set_kind), 1);
+    ZTEST_CHECK_EQ(record->flags, FLAG_TARGET);
+    record->state = 1;
+    ZTEST_CHECK_EQ(call(x2_objxDisableFlags, 3, clear_kind), 1);
+    ZTEST_CHECK_EQ(record->flags, 0);
+    ZTEST_CHECK_EQ(record->state, 0);
+
+    /* An owner that does not exist takes no effect over. */
+    kept = *record;
+    ZTEST_CHECK_EQ(call(x2_objxSetParent, 3, attach_missing), 1);
+    ZTEST_CHECK(memcmp(&kept, record, sizeof(kept)) == 0);
+
+    /* A record let go by its target takes its place from its matrix, whatever lies before the table. */
+    {
+#if !TEST_ASAN
+        volatile int *kind_before = (volatile int *)((uintptr_t)&x2_uwamonoRecords[0].kind - sizeof(UwamonoRecord));
+        int saved_kind = *kind_before;
+
+        *kind_before = MAP_KIND_ACTOR;
+#endif
+        record->parent = 5;
+        record->matrix[0][0] = record->matrix[1][1] = record->matrix[2][2] = 1.0f;
+        record->matrix[3][0] = 7.0f;
+        ZTEST_CHECK_EQ(x2_uwamonoSetTarget(3, -1, 1), 1);
+#if !TEST_ASAN
+        *kind_before = saved_kind;
+#endif
+        ZTEST_CHECK_EQ(record->parent, -1);
+        ZTEST_CHECK_EQ(record->attached, 1);
+        ZTEST_CHECK(record->positionCoords[0] == 7.0f);
+    }
 
     ZTEST_END();
 }

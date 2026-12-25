@@ -634,6 +634,9 @@ int x2_objxSetParent(SbThread *thread) {
     }
     other = x2_vmArgTagIsZero(thread, 2) != 0 ? -1 : x2_uwamonoFindIndexByShortKey((short)x2_vmArgGet(thread, 2));
     if (x2_vmArgTagIsZero(thread, 3) == 0) {
+        if (other == -1) {
+            return 1;
+        }
         if (x2_uwamonoRecords[other].body.actor != 0) {
             x2_sefSetRecordOwner(x2_uwamonoRecords[index].handles[0], x2_uwamonoRecords[other].body.actor);
             x2_XenoActorPushMatrix(x2_uwamonoRecords[other].body.actor);
@@ -656,8 +659,10 @@ int x2_uwamonoSetTarget(int index, int target, short flag) {
     int i;
     float roll;
 
-    if (x2_uwamonoRecords[index].kind == MAP_KIND_ACTOR_STATIC || x2_uwamonoRecords[index].kind == MAP_KIND_ACTOR ||
-        x2_uwamonoRecords[target].kind == MAP_KIND_ACTOR_STATIC || x2_uwamonoRecords[target].kind == MAP_KIND_ACTOR) {
+    /* Without a target there is nothing to walk to, for an actor record too. */
+    if (target >= 0 &&
+        (x2_uwamonoRecords[index].kind == MAP_KIND_ACTOR_STATIC || x2_uwamonoRecords[index].kind == MAP_KIND_ACTOR ||
+         x2_uwamonoRecords[target].kind == MAP_KIND_ACTOR_STATIC || x2_uwamonoRecords[target].kind == MAP_KIND_ACTOR)) {
         x2_uwamonoRecords[index].parent = target;
         for (i = 0; i < 128; i++) {
             x2_Get_MiddlePoint(&x2_uwamonoRecords[index].position, &x2_uwamonoRecords[target].position, (short)i, 128,

@@ -246,6 +246,10 @@ int convert_main_pack(ZdDisc *disc, const ConvertOptions &options, ConvertReport
         result = groups[g].open(disc, g);
         if (result != Z_OK)
             return result;
+        if (groups[g].files_past_pieces() > 0)
+            report.notes.push_back("archive group " + std::to_string(g) +
+                                   "0: " + std::to_string(groups[g].files_past_pieces()) +
+                                   " file(s) extend past the group's pieces, read from the disc image by sector");
         total_files += groups[g].files().size();
         for (const ArchiveFile &f : groups[g].files())
             total_bytes += f.stored_size;

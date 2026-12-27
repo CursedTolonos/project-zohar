@@ -39,6 +39,9 @@ class ArchiveGroup {
     const std::vector<ArchiveFile> &files() const { return files_; }
     uint32_t directory_sectors() const { return directory_sectors_; }
     uint64_t total_sectors() const { return total_sectors_; }
+    /* Number of files whose sector range extends past the group's ISO 9660 pieces and is read
+     * directly from the disc image relative to piece 0's starting LBA. */
+    size_t files_past_pieces() const { return files_past_pieces_; }
     /* Reads stored bytes of a file. */
     int read(const ArchiveFile &file, uint64_t offset, void *out, size_t size) const;
     /* The directory sectors as they are on the disc: the whole first piece. */
@@ -52,6 +55,7 @@ class ArchiveGroup {
         uint64_t first_sector;
     };
     int read_bytes(uint64_t position, void *out, size_t size) const;
+    int read_raw_bytes(uint64_t position, void *out, size_t size) const;
     int parse_directory(const std::vector<uint8_t> &directory);
 
     ZdDisc *disc_ = nullptr;
@@ -59,6 +63,10 @@ class ArchiveGroup {
     std::vector<ArchiveFile> files_;
     uint32_t directory_sectors_ = 0;
     uint64_t total_sectors_ = 0;
+    uint64_t base_lba_ = 0;
+    uint64_t image_sectors_ = 0;
+    bool pieces_contiguous_ = false;
+    size_t files_past_pieces_ = 0;
     ArchiveNames names_ = ArchiveNames::Whole;
     std::string root_;
 };

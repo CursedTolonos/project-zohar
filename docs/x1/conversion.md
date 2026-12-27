@@ -48,7 +48,7 @@ The directory (`parse_directory`) is a list of records after that byte, ending a
 - A directory record has a byte that says how many levels to go up and the directory's name. Nesting deeper than 16 levels is refused.
 - A file record has the name, then three bytes of start sector, four bytes of stored size and, for a packed file, three bytes of expanded size. Every path starts with `data\`, because the root of the tree has no record of its own.
 
-A file that starts inside the directory or ends past the group is refused as corrupt. `ArchiveGroup::read` reads stored bytes across pieces, and `directory_hash` gives the XXH3-128 hash of the directory sectors.
+A file that starts inside the directory or ends past the group is refused as corrupt, except on disc images where a patched image appends files past the group's ISO 9660 pieces without extending their extents: when the referenced sectors still lie within the disc image relative to piece 0's starting LBA, they are read directly by sector. `ArchiveGroup::read` reads stored bytes across pieces (and from the disc image when a file extends past them), and `directory_hash` gives the XXH3-128 hash of the directory sectors.
 
 ## The packed format
 

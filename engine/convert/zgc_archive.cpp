@@ -51,6 +51,12 @@ int ArchiveGroup::open(ZdDisc *disc, int group, ArchiveNames names, const char *
     root_ = root_prefix ? root_prefix : "";
     pieces_.clear();
     files_.clear();
+    directory_sectors_ = 0;
+    total_sectors_ = 0;
+    base_lba_ = 0;
+    image_sectors_ = 0;
+    pieces_contiguous_ = false;
+    files_past_pieces_ = 0;
     ZdDiscInfo info;
     zd_info(disc, &info);
     std::vector<RootEntry> root;
@@ -96,6 +102,21 @@ int ArchiveGroup::open(ZdDisc *disc, int group, ArchiveNames names, const char *
     if (pieces_.empty())
         return Z_ERROR_NOT_FOUND;
     total_sectors_ = sector;
+    /* On a disc image, the original console reads files by raw LBA relative to piece 0 without
+     * checking the ISO 9660 sizes of the data pieces. Patched images sometimes append resized
+     * files past the group's pieces without updating the piece extents; track the disc image
+     * extent from piece 0 so those files can still be read when they lie within the image. */
+    if (info.kind != ZD_KIND_FOLDER && pieces_[0].extent.location < info.sector_count) {
+        base_lba_ = pieces_[0].extent.location;
+        image_sectors_ = info.sector_count - base_lba_;
+        pieces_contiguous_ = true;
+        for (const Piece &p : pieces_) {
+            if (p.extent.location != base_lba_ + p.first_sector) {
+                pieces_contiguous_ = false;
+                break;
+            }
+        }
+    }
 
     uint8_t first[ZD_SECTOR_SIZE];
     result = read_bytes(0, first, sizeof(first));
@@ -217,10 +238,53 @@ int ArchiveGroup::parse_directory(const std::vector<uint8_t> &directory) {
                                     : file.stored_size;
         uint64_t end_sector =
             file.sector + (static_cast<uint64_t>(file.stored_size) + ZD_SECTOR_SIZE - 1) / ZD_SECTOR_SIZE;
-        if (file.sector < directory_sectors_ || end_sector > total_sectors_)
+        if (file.sector < directory_sectors_)
             return Z_ERROR_CORRUPT;
+        if (end_sector > total_sectors_) {
+            if (image_sectors_ == 0 || end_sector > image_sectors_)
+                return Z_ERROR_CORRUPT;
+            if (file.sector < total_sectors_ && !pieces_contiguous_)
+                return Z_ERROR_CORRUPT;
+            files_past_pieces_++;
+        }
         files_.push_back(std::move(file));
         pos += length + tail;
+    }
+    return Z_OK;
+}
+
+int ArchiveGroup::read_raw_bytes(uint64_t position, void *out, size_t size) const {
+    const uint64_t limit = image_sectors_ * ZD_SECTOR_SIZE;
+    if (position > limit || size > limit - position)
+        return Z_ERROR_RANGE;
+    uint8_t *dst = static_cast<uint8_t *>(out);
+    uint64_t lba = base_lba_ + position / ZD_SECTOR_SIZE;
+    size_t in_sector = static_cast<size_t>(position % ZD_SECTOR_SIZE);
+    uint8_t sector[ZD_SECTOR_SIZE];
+    if (in_sector != 0) {
+        int result = zd_read_sectors(disc_, lba, 1, sector);
+        if (result != Z_OK)
+            return result;
+        size_t n = std::min(size, static_cast<size_t>(ZD_SECTOR_SIZE) - in_sector);
+        std::memcpy(dst, sector + in_sector, n);
+        dst += n;
+        size -= n;
+        lba++;
+    }
+    while (size >= ZD_SECTOR_SIZE) {
+        uint32_t count = static_cast<uint32_t>(std::min<uint64_t>(size / ZD_SECTOR_SIZE, 1u << 16));
+        int result = zd_read_sectors(disc_, lba, count, dst);
+        if (result != Z_OK)
+            return result;
+        dst += static_cast<size_t>(count) * ZD_SECTOR_SIZE;
+        size -= static_cast<size_t>(count) * ZD_SECTOR_SIZE;
+        lba += count;
+    }
+    if (size > 0) {
+        int result = zd_read_sectors(disc_, lba, 1, sector);
+        if (result != Z_OK)
+            return result;
+        std::memcpy(dst, sector, size);
     }
     return Z_OK;
 }
@@ -235,8 +299,11 @@ int ArchiveGroup::read_bytes(uint64_t position, void *out, size_t size) const {
             if (position >= start && position < start + p.extent.size)
                 piece = &p;
         }
-        if (!piece)
+        if (!piece) {
+            if (image_sectors_ > 0 && position >= total_sectors_ * ZD_SECTOR_SIZE)
+                return read_raw_bytes(position, dst, size);
             return Z_ERROR_RANGE;
+        }
         uint64_t in_piece = position - piece->first_sector * ZD_SECTOR_SIZE;
         size_t n = static_cast<size_t>(std::min<uint64_t>(size, piece->extent.size - in_piece));
         int result = zd_read(disc_, &piece->extent, in_piece, dst, n);

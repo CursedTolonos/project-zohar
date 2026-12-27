@@ -947,5 +947,142 @@ int main(int argc, char **argv) {
         zpk_close(render);
     }
 
+    /* Patched ISO conversion (issue #146): an Episode II ISO whose archive directories point
+     * resized files to sectors appended at the end of the image past each group's ISO 9660
+     * pieces converts cleanly, writes the exact appended bytes, and records conversion notes. */
+    {
+        const std::string cnf = "BOOT2 = cdrom0:\\SLUS_208.92;1\r\n";
+        const std::vector<uint8_t> cnf_bytes(cnf.begin(), cnf.end());
+        const std::vector<uint8_t> boot_bytes = synthetic_iso::pattern(4000, 90);
+        const std::vector<uint8_t> tail_credit = synthetic_iso::pattern(5000, 91);
+        const std::vector<uint8_t> tail_story = synthetic_iso::pattern(7000, 92);
+
+        Group common(false), story(false);
+        common.add("font0.us", synthetic_iso::pattern(6000, 5));
+        common.add("font1.us", synthetic_iso::pattern(6000, 32));
+        common.folder(0, "sound");
+        common.folder(0, "vsf");
+        common.add("SYS_SE.prj", synthetic_iso::pattern(300, 33));
+        common.add("SYS_SE.vsf", synthetic_iso::pattern(300, 34));
+        common.folder(2, "yajima");
+        common.add("M-01.adx", synthetic_iso::pattern(300, 35));
+        common.add("title.bin", synthetic_iso::pattern(300, 36));
+        common.add("titlebg2.bin", synthetic_iso::pattern(300, 37));
+        common.add("titleobj.xtx", synthetic_iso::pattern(300, 38));
+        story.folder(0, "map");
+        story.add("cf7001.bin", synthetic_iso::pattern(6000, 9));
+
+        /* Place the pieces in a synthetic ISO first to learn their exact LBAs, then point
+         * credit.bin (group 0) and story.adx (group 1) to sectors appended past the image. */
+        std::vector<uint8_t> common_dir = common.directory;
+        common_dir.push_back(0);
+        common_dir.resize(2048, 0);
+        std::vector<uint8_t> story_dir = story.directory;
+        story_dir.push_back(0);
+        story_dir.resize(2048, 0);
+        std::vector<uint8_t> iso = synthetic_iso::build({{"SYSTEM.CNF", cnf_bytes},
+                                                         {"SLUS_208.92", boot_bytes},
+                                                         {"ARCHIVE.00", common_dir},
+                                                         {"ARCHIVE.01", common.data},
+                                                         {"ARCHIVE.10", story_dir},
+                                                         {"ARCHIVE.11", story.data}},
+                                                        {});
+        const uint32_t tail_lba = static_cast<uint32_t>(iso.size() / 2048);
+        const uint32_t c0_lba = 20 + static_cast<uint32_t>((cnf_bytes.size() + 2047) / 2048) +
+                                static_cast<uint32_t>((boot_bytes.size() + 2047) / 2048);
+        const uint32_t s0_lba = c0_lba + 1 + static_cast<uint32_t>(common.data.size() / 2048);
+        const uint32_t credit_sectors = static_cast<uint32_t>((tail_credit.size() + 2047) / 2048);
+        const uint32_t story_sectors = static_cast<uint32_t>((tail_story.size() + 2047) / 2048);
+
+        auto add_at = [](Group &g, const char *name, uint32_t sector, uint32_t size) {
+            g.directory.push_back(static_cast<uint8_t>(1 + g.name_size(name)));
+            g.name(name);
+            for (int i = 0; i < 3; i++)
+                g.directory.push_back(static_cast<uint8_t>(sector >> (8 * i)));
+            for (int i = 0; i < 4; i++)
+                g.directory.push_back(static_cast<uint8_t>(size >> (8 * i)));
+        };
+        /* Rewrite ARCHIVE.00 with credit.bin pointing to tail_lba at the end of the ISO. */
+        Group common_patched(false);
+        common_patched.add("font0.us", synthetic_iso::pattern(6000, 5));
+        common_patched.add("font1.us", synthetic_iso::pattern(6000, 32));
+        add_at(common_patched, "credit.bin", tail_lba - c0_lba, static_cast<uint32_t>(tail_credit.size()));
+        common_patched.folder(0, "sound");
+        common_patched.folder(0, "vsf");
+        common_patched.add("SYS_SE.prj", synthetic_iso::pattern(300, 33));
+        common_patched.add("SYS_SE.vsf", synthetic_iso::pattern(300, 34));
+        common_patched.folder(2, "yajima");
+        common_patched.add("M-01.adx", synthetic_iso::pattern(300, 35));
+        common_patched.add("title.bin", synthetic_iso::pattern(300, 36));
+        common_patched.add("titlebg2.bin", synthetic_iso::pattern(300, 37));
+        common_patched.add("titleobj.xtx", synthetic_iso::pattern(300, 38));
+        common_patched.directory.push_back(0);
+        common_patched.directory.resize(2048, 0);
+        std::memcpy(&iso[static_cast<size_t>(c0_lba) * 2048], common_patched.directory.data(), 2048);
+
+        add_at(story, "story.adx", tail_lba + credit_sectors - s0_lba, static_cast<uint32_t>(tail_story.size()));
+        story.directory.push_back(0);
+        story.directory.resize(2048, 0);
+        std::memcpy(&iso[static_cast<size_t>(s0_lba) * 2048], story.directory.data(), 2048);
+
+        iso.resize(static_cast<size_t>(tail_lba + credit_sectors + story_sectors) * 2048, 0);
+        std::memcpy(&iso[static_cast<size_t>(tail_lba) * 2048], tail_credit.data(), tail_credit.size());
+        std::memcpy(&iso[static_cast<size_t>(tail_lba + credit_sectors) * 2048], tail_story.data(), tail_story.size());
+
+        const std::filesystem::path iso_path = dir / "x2_patched.iso";
+        const std::filesystem::path out_dir = dir / "x2_patched_out";
+        std::filesystem::create_directories(out_dir);
+        write_file(iso_path, iso);
+
+        int open_err = 0;
+        ZdDisc *disc = zd_open(iso_path.string().c_str(), &open_err);
+        ZTEST_CHECK(disc != nullptr);
+        if (disc) {
+            x2::DiscIdentity id;
+            ZTEST_CHECK_EQ(x2::identify(disc, id), Z_OK);
+            ZTEST_CHECK(id.complete);
+            ZTEST_CHECK_EQ(id.story_group, 1);
+
+            x2::ConvertOptions opts;
+            opts.output_dir = out_dir.string();
+            x2::ConvertReport rpt;
+            ZTEST_CHECK_EQ(x2::convert_disc(disc, opts, rpt), Z_OK);
+            ZTEST_CHECK_EQ(rpt.notes.size(), 2u);
+
+            ZpkPack *main_pack = zpk_open((out_dir / "main.zpk").string().c_str(), &open_err);
+            ZTEST_CHECK(main_pack != nullptr);
+            if (main_pack) {
+                int64_t idx = zpk_find(main_pack, "credit.bin", 0);
+                ZTEST_CHECK(idx >= 0);
+                if (idx >= 0) {
+                    ZpkEntryInfo entry;
+                    ZTEST_CHECK_EQ(zpk_entry_info(main_pack, static_cast<uint64_t>(idx), &entry), Z_OK);
+                    ZTEST_CHECK_EQ(entry.size, tail_credit.size());
+                    std::vector<uint8_t> got(entry.size);
+                    ZTEST_CHECK_EQ(zpk_read(main_pack, static_cast<uint64_t>(idx), 0, got.data(), got.size()), Z_OK);
+                    ZTEST_CHECK(got == tail_credit);
+                }
+                zpk_close(main_pack);
+            }
+
+            ZpkPack *disc1_pack = zpk_open((out_dir / "disc1.zpk").string().c_str(), &open_err);
+            ZTEST_CHECK(disc1_pack != nullptr);
+            if (disc1_pack) {
+                int64_t idx = zpk_find(disc1_pack, "map\\story.adx", 1);
+                ZTEST_CHECK(idx >= 0);
+                if (idx >= 0) {
+                    ZpkEntryInfo entry;
+                    ZTEST_CHECK_EQ(zpk_entry_info(disc1_pack, static_cast<uint64_t>(idx), &entry), Z_OK);
+                    ZTEST_CHECK_EQ(entry.size, tail_story.size());
+                    std::vector<uint8_t> got(entry.size);
+                    ZTEST_CHECK_EQ(zpk_read(disc1_pack, static_cast<uint64_t>(idx), 0, got.data(), got.size()), Z_OK);
+                    ZTEST_CHECK(got == tail_story);
+                }
+                zpk_close(disc1_pack);
+            }
+            zd_close(disc);
+        }
+    }
+
     ZTEST_END();
 }

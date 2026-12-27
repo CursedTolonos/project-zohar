@@ -186,6 +186,10 @@ int write_group(const zgc::ArchiveGroup &archive, const DiscIdentity &id, int gr
         report.error = "cannot write " + pack_path;
         return Z_ERROR_IO;
     }
+    if (archive.files_past_pieces() > 0)
+        report.notes.push_back("archive group " + std::to_string(group) +
+                               "0: " + std::to_string(archive.files_past_pieces()) +
+                               " file(s) extend past the group's pieces, read from the disc image by sector");
     uint32_t tag = static_cast<uint32_t>(group);
     std::vector<uint8_t> stored;
     int result = Z_OK;

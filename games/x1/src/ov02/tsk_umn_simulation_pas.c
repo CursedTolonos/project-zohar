@@ -56,19 +56,13 @@ typedef struct UmnSlideTargets {
     short message;
 } UmnSlideTargets;
 
-/* The prefix of the information text, copied as 10 bytes. */
-typedef union UmnInfoName {
-    unsigned long long align;
-    char text[10];
-} UmnInfoName;
-
 /*
  * The information line: "Simulate ", the simulation's name and ".". The original kept a
  * 10-byte buffer at the end of the work block and the longest line (28 bytes with its end)
- * ran on into the unused room before the next block. Here the buffer holds the longest
- * line.
+ * ran on into the unused room before the next block. Here the buffer is sized for translated
+ * lines too (matching UMN_MAIL_INFO_TEXT_SIZE's original 256-byte size).
  */
-#define UMN_SIM_INFO_TEXT_SIZE 32
+#define UMN_SIM_INFO_TEXT_SIZE 256
 
 typedef struct UmnInfoWork {
     unsigned char mode;
@@ -95,7 +89,6 @@ typedef struct UmnSimulationListWork {
     UmnListBody body;
 } UmnSimulationListWork;
 
-extern UmnInfoName x1_simulateInfoName;
 extern const char x1_simulationEmptyText[];
 static const char *ListText[7];
 extern int x1_MenuScenarioNoGet(void);
@@ -270,10 +263,15 @@ void x1_tskUmnSimulationInfo(UmnObjectTask *task, void *data) {
                 tab_state = x1_UmnWork.tab_state;
                 if (tab_state < UMN_STEP_ACTIVE + 1) {
                     if (tab_state >= UMN_STEP_OPEN) {
-                        if (x1_UmnWork.simulation.list_index >= 0) {
-                            __builtin_memcpy(work->text_buf, x1_simulateInfoName.text, sizeof(x1_simulateInfoName.text));
-                            strcat(work->text_buf, ListText[x1_UmnWork.simulation.list_index]);
-                            strcat(work->text_buf, x1_text(X1_TEXT_OV02_SIMULATION_PERIOD_TEXT));
+                        if (x1_UmnWork.simulation.list_index >= 0 &&
+                            x1_UmnWork.simulation.list_index < UMN_SIM_LIST_MAX) {
+                            const char *prefix = x1_text(X1_TEXT_OV02_SIMULATE_INFO_NAME_SIMULATE);
+                            const char *sim_name = ListText[x1_UmnWork.simulation.list_index];
+                            const char *period = x1_text(X1_TEXT_OV02_SIMULATION_PERIOD_TEXT);
+
+                            x1_eMessageCpyN(work->text_buf, sizeof(work->text_buf), prefix);
+                            x1_eMessageCatN(work->text_buf, sizeof(work->text_buf), sim_name);
+                            x1_eMessageCatN(work->text_buf, sizeof(work->text_buf), period);
                         }
                     } else {
                         slide_target = 512;
@@ -513,8 +511,6 @@ static const char *ListText[7] = {
 
 const char x1_simulationEmptyText[8] = "";
 
-UmnInfoName x1_simulateInfoName = {.text = X1_TEXT_ARRAY(X1_TEXT_OV02_SIMULATE_INFO_NAME_SIMULATE)};
-
 /* TEXT: cells of the tables of this file that x1_text_mount fills. */
 static const X1TextCell x1_text_cells[] = {
     X1_TEXT_POINTER_CELL(msg00_0_00A10888, X1_TEXT_OV02_TSK_UMN_SIMULATION_PAS_MSG00_0_00_A10888),
@@ -525,6 +521,5 @@ static const X1TextCell x1_text_cells[] = {
     X1_TEXT_POINTER_CELL(ListText[4], X1_TEXT_OV02_SIM_CATHEDRAL_SHIP_NAME),
     X1_TEXT_POINTER_CELL(ListText[5], X1_TEXT_OV02_SIM_ENCEPHALON_NAME),
     X1_TEXT_POINTER_CELL(ListText[6], X1_TEXT_OV02_SIM_SONG_OF_NEPHILIM_NAME),
-    X1_TEXT_ARRAY_CELL(x1_simulateInfoName.text, X1_TEXT_OV02_SIMULATE_INFO_NAME_SIMULATE),
 };
 X1_TEXT_CELLS(x1_text_cells)

@@ -105,7 +105,7 @@ typedef struct MenuSystemInfoBlock {
     int color;
     WindowDX window;
     MenuTopInfoPanel bar; /* the argument of the window's callback MenuInfoWindow */
-    char text[128];
+    char text[512];
 } MenuSystemInfoBlock;
 
 typedef struct MenuSystemMessageTable {
@@ -714,7 +714,7 @@ static void menuSystemInfoDraw(void) {
     case MENU_SYSTEM_STATE_HDD:
         /* A draw run shows the text the last pass copied. */
         if (!x1_StepDrawRun)
-            x1_eMessageCpy(info->text, messageTable.messages[x1_MenuWork.messageIndex]);
+            x1_eMessageCpyN(info->text, sizeof(info->text), messageTable.messages[x1_MenuWork.messageIndex]);
         break;
     default: targetY = 512; break;
     }

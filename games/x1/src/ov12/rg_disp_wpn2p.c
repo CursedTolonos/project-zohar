@@ -104,7 +104,7 @@ static void _DispWep(WepInfo *pWep, XrgPaint2D *paint, RgBxxPic *weaponPic, RgFo
                 }
             }
             if (bulletFont != 0) {
-                x1_RgDispWpnDat_CreateRestNumStr(weapon, buf);
+                x1_RgDispWpnDat_CreateRestNumStr(weapon, buf, sizeof(buf));
                 x1_RgFontStr(paint, bulletFont, buf, x + 0x40, anYPos_0[pWep->index], 0);
             }
         } else if (font != 0) {

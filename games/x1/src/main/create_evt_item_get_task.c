@@ -1,5 +1,8 @@
+#include <stdarg.h>
+
 #include "common.h"
 #include "shared.h"
+#include "main/e_message.h"
 #include "main/menu_1.h"
 #include "main/xgl_task.h"
 #include "main/xgl_2.h"
@@ -30,7 +33,7 @@
 #define GAME_LOOP_FLAG_ITEM_WINDOW 0x20000
 
 #define ITEM_COUNT_DISPLAY_MAX DATA_BOX_QUANTITY_MAX
-#define ITEM_MESSAGE_SIZE 64
+#define ITEM_MESSAGE_SIZE 256
 
 /* ItemBoxTbl is indexed by itemNo; itemNo values from ITEM_NO_LIMIT up are
  * serial errors. Each item's collected flag is ITEM_COLLECTED_FLAG_BASE + itemNo. */
@@ -109,6 +112,32 @@ ItemBoxEntry x1_ItemBoxTbl[ITEM_BOX_COUNT] = {{0}};
 
 char x1_EvtItemTbl[EVT_ITEM_COUNT * EVT_ITEM_NAME_SIZE] = {0};
 
+/* PORT: formats a PS2-encoded item-get message without splitting a font control code
+ * (such as FONT_OP_COLOR) or a 2-byte glyph at dst_size - 1. */
+static void formatItemMessage(char *dst, size_t dst_size, const char *fmt, ...) {
+    char formatted[ITEM_MESSAGE_SIZE * 2];
+    va_list args;
+    int written;
+    size_t len;
+
+    if (dst == 0 || dst_size == 0) {
+        return;
+    }
+    if (fmt == 0) {
+        dst[0] = '\0';
+        return;
+    }
+    va_start(args, fmt);
+    written = vsnprintf(formatted, sizeof(formatted), fmt, args);
+    va_end(args);
+    if (written <= 0) {
+        dst[0] = '\0';
+        return;
+    }
+    len = (size_t)written < sizeof(formatted) ? (size_t)written : sizeof(formatted) - 1;
+    x1_eMessageCpyNN(dst, dst_size, formatted, len);
+}
+
 /* Definitions follow their callers so references remain address-based. */
 /*
  * Item-get task. On the first run it builds the window message (money, a count or
@@ -140,33 +169,41 @@ static int taskItemGet(XglTaskPrefix *entry) {
         x1_xglFlagsSet1(item_index + ITEM_COLLECTED_FLAG_BASE, 1);
         task->window_created = 1;
         if (task->money != 0) {
-            sprintf(message, x1_text(X1_TEXT_MAIN_OBTAINED_MONEY_FORMAT), task->money);
+            formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_OBTAINED_MONEY_FORMAT), task->money);
             x1_dataMoneyBoxInc(task->money);
         } else if (task->count == 1) {
+            const char *item_name;
+
             task->item_name = x1_GetItemName(task->category, item_id);
+            item_name = task->item_name ? task->item_name : "";
             if (task->category == ITEM_CATEGORY_EVENT) {
-                sprintf(message, x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_SPECIAL), task->item_name);
+                formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_SPECIAL), item_name);
             } else {
-                sprintf(message, x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_NORMAL), task->item_name);
+                formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_NORMAL), item_name);
             }
             x1_dataBoxInc(task->category, item_id);
         } else {
+            const char *item_name;
+
             count = task->count;
             if (count > ITEM_COUNT_DISPLAY_MAX)
                 count = ITEM_COUNT_DISPLAY_MAX;
             task->item_name = x1_GetItemName(task->category, item_id);
+            item_name = task->item_name ? task->item_name : "";
             if (task->count < 10) {
                 if (task->category == ITEM_CATEGORY_EVENT) {
-                    sprintf(message, x1_text(X1_TEXT_MAIN_OBTAINED_COLORED_ITEM_FORMAT), strno(count), task->item_name);
+                    formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_OBTAINED_COLORED_ITEM_FORMAT),
+                                      strno(count), item_name);
                 } else {
-                    sprintf(message, x1_text(X1_TEXT_MAIN_OBTAINED_ITEM_FORMAT), strno(count), task->item_name);
+                    formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_OBTAINED_ITEM_FORMAT),
+                                      strno(count), item_name);
                 }
             } else if (task->category == ITEM_CATEGORY_EVENT) {
-                sprintf(message, x1_text(X1_TEXT_MAIN_OBTAINED_COLORED_COUNT_ITEM_FORMAT), strno(count / 10),
-                        strno(count % 10), task->item_name);
+                formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_OBTAINED_COLORED_COUNT_ITEM_FORMAT),
+                                  strno(count / 10), strno(count % 10), item_name);
             } else {
-                sprintf(message, x1_text(X1_TEXT_MAIN_OBTAINED_COUNT_ITEM_FORMAT), strno(count / 10), strno(count % 10),
-                        task->item_name);
+                formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_OBTAINED_COUNT_ITEM_FORMAT),
+                                  strno(count / 10), strno(count % 10), item_name);
             }
             if (count > 0) {
                 do {
@@ -200,12 +237,14 @@ static int taskEvtItemGet(XglTaskPrefix *entry) {
     char message[ITEM_MESSAGE_SIZE];
     x1_GameLoopState.event_sub_id = 0;
     if (task->window_created == 0) {
+        const char *item_name = task->item_name ? task->item_name : "";
+
         memset(message, 0, ITEM_MESSAGE_SIZE);
         task->window_created = 1;
         if (task->category == ITEM_CATEGORY_EVENT) {
-            sprintf(message, x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_SPECIAL), task->item_name);
+            formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_SPECIAL), item_name);
         } else {
-            sprintf(message, x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_NORMAL), task->item_name);
+            formatItemMessage(message, sizeof(message), x1_text(X1_TEXT_MAIN_EVT_ITEM_FORMAT_NORMAL), item_name);
         }
         task->window = x1_createItemGetWin(message);
     }

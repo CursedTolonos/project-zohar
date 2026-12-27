@@ -546,9 +546,34 @@ void x1_UmnMailAttachSet(int box_id) {
     }
 }
 
-/* One 0x90-byte mail header record per mail_id. */
+/* One mail header record per mail_id. */
 UmnMailHeader *x1_UmnMailHeaderGet(int mail_id) {
     return &x1_UmnMailHeaderBuf[mail_id];
+}
+
+/* PORT: scans a PS2-encoded mail header string bounded by end, stepping whole over font
+ * control codes (including 2-byte icon codes 0x1E) without stepping past end. */
+static unsigned char *umnMailScanStringEnd(unsigned char *cursor, unsigned char *end) {
+    while (cursor < end && *cursor != 0) {
+        unsigned char code = *cursor;
+        size_t step;
+
+        if (code == EMESSAGE_CODE_ICON) {
+            step = 2;
+        } else if (code < 32) {
+            if ((code == 8 || code == 21) && (size_t)(end - cursor) < 2) {
+                return end;
+            }
+            step = (size_t)x1_xglFontGetSPcodeSize(code, cursor) + 1;
+        } else {
+            step = 1;
+        }
+        if (step > (size_t)(end - cursor)) {
+            return end;
+        }
+        cursor += step;
+    }
+    return cursor;
 }
 
 /*
@@ -564,7 +589,10 @@ unsigned char *x1_UmnMailHeaderCreate(unsigned char *work) {
     UmnMailListBody *body;
     UmnMailHeader *header;
     unsigned char *subject;
+    unsigned char *subject_end;
     unsigned char *sender;
+    unsigned char *sender_end;
+    unsigned char *record_end;
     int size;
     int slot;
     int level;
@@ -576,6 +604,7 @@ unsigned char *x1_UmnMailHeaderCreate(unsigned char *work) {
     /* Each record starts with a size and mail_id word, then the body, subject and sender text. */
     size = ((UmnMailList *)x1_cursor)->size;
     while (size != 0) {
+        record_end = record + size + 4;
         x1_cursor = x1_cursor + 4;
         entry = (UmnMailList *)(x1_cursor - 4);
         header = x1_UmnMailHeaderBuf;
@@ -594,31 +623,30 @@ unsigned char *x1_UmnMailHeaderCreate(unsigned char *work) {
             header->kosmos_items[slot - 1] = level;
         }
         header->cost = body->cost;
-        x1_cursor = body->text;
-        subject = x1_cursor;
-        while (*x1_cursor != 0) {
-            if (*x1_cursor < 32) {
-                x1_cursor = x1_cursor + x1_xglFontGetSPcodeSize(*x1_cursor, x1_cursor);
-                x1_cursor = x1_cursor + 1;
-            } else {
-                x1_cursor = x1_cursor + 1;
-            }
-        }
-        x1_cursor = x1_cursor + 1;
-        sender = x1_cursor;
-        while (*x1_cursor != 0) {
-            if (*x1_cursor < 32) {
-                x1_cursor = x1_cursor + x1_xglFontGetSPcodeSize(*x1_cursor, x1_cursor);
-                x1_cursor = x1_cursor + 1;
-            } else {
-                x1_cursor = x1_cursor + 1;
-            }
-        }
+        subject = body->text;
+        subject_end = umnMailScanStringEnd(subject, record_end);
+        sender = (subject_end < record_end && *subject_end == 0) ? subject_end + 1 : record_end;
+        sender_end = umnMailScanStringEnd(sender, record_end);
         /* Copies the subject and sender text, skipping their "Subject: " and "Sender: " labels. The
          * Japanese release's subject label has 6 bytes, its sender label 8. */
-        x1_eMessageCpy(header->subject, subject + (x1_release_is_japanese() ? 6 : 9));
-        x1_eMessageCpy(header->sender, sender + 8);
-        record = record + size + 4;
+        {
+            size_t subject_prefix = x1_release_is_japanese() ? 6 : 9;
+            size_t subject_len = (size_t)(subject_end - subject);
+            size_t sender_len = (size_t)(sender_end - sender);
+
+            if (subject_len >= subject_prefix) {
+                x1_eMessageCpyNN(header->subject, sizeof(header->subject), (const char *)(subject + subject_prefix),
+                                 subject_len - subject_prefix);
+            } else {
+                header->subject[0] = '\0';
+            }
+            if (sender_len >= 8) {
+                x1_eMessageCpyNN(header->sender, sizeof(header->sender), (const char *)(sender + 8), sender_len - 8);
+            } else {
+                header->sender[0] = '\0';
+            }
+        }
+        record = record_end;
         x1_cursor = record;
         size = ((UmnMailList *)x1_cursor)->size;
     }

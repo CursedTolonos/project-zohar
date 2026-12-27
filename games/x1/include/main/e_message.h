@@ -1,6 +1,8 @@
 #ifndef INCLUDE_MAIN_E_MESSAGE_H
 #define INCLUDE_MAIN_E_MESSAGE_H
 
+#include <stddef.h>
+
 #include "main/open_close_main.h"
 
 /*
@@ -56,6 +58,13 @@ int x1_eMessageNextPage(EMessageParam *message, int reset_page);
 void x1_eMessageDraw(EMessageParam *message);
 void x1_eMessageCpy(char *destination, const char *source);
 void x1_eMessageCat(const char *source);
+/* PORT: bounded variants of x1_eMessageCpy / x1_eMessageCat that respect PS2 font control
+ * sequences and multi-byte glyphs, never write past destination + destination_size - 1, and
+ * always NUL-terminate when destination_size > 0. x1_eMessageCpyNN also bounds source reads
+ * to source_length bytes. */
+void x1_eMessageCpyN(char *destination, size_t destination_size, const char *source);
+void x1_eMessageCpyNN(char *destination, size_t destination_size, const char *source, size_t source_length);
+void x1_eMessageCatN(char *destination, size_t destination_size, const char *source);
 int x1_eMessageNextGyouMaxGet(const char *text);
 /* PORT: pixels added to the wrap width of the messages drawn from now on, for a message in a
  * window that a wider picture makes wider. 0 gives the game's own width back. */

@@ -24,6 +24,7 @@
 #include "ov01/data_unit_org_get.h"
 #include "main/game_loop_state.h"
 #include "main/e_battle_win_open.h"
+#include "main/e_message.h"
 #include "main/party.h"
 #include "main/sef.h"
 #include "x1_text.h"
@@ -673,9 +674,9 @@ int x1_battleCtrlConfusion(BattleUnit *unit) {
     return 0;
 }
 
-/* 35-byte battle message buffer; the MsgText copy below is a block move. */
+/* Battle message buffer; enlarged from 35 bytes for translated text. */
 typedef struct MsgText {
-    char text[0x23];
+    char text[128];
 } MsgText;
 static MsgText msgWork;
 extern MsgText x1_battleInitUnableToMoveMsg;
@@ -2209,9 +2210,11 @@ int x1_stat2Proc(void) {
                             if (b17 != 0) {
                                 name = (char *)x1_itemNameGet(b18, b17);
                                 if (name != 0) {
-                                    strcpy(msgWork.text, x1_text(X1_TEXT_OV01_BATTLE_INIT_CHANGED_TO_TEXT));
-                                    strcat(msgWork.text, name);
-                                    strcat(msgWork.text, x1_text(X1_TEXT_OV01_BATTLE_INIT_JP_TEXT2));
+                                    x1_eMessageCpyN(msgWork.text, sizeof(msgWork.text),
+                                                    x1_text(X1_TEXT_OV01_BATTLE_INIT_CHANGED_TO_TEXT));
+                                    x1_eMessageCatN(msgWork.text, sizeof(msgWork.text), name);
+                                    x1_eMessageCatN(msgWork.text, sizeof(msgWork.text),
+                                                    x1_text(X1_TEXT_OV01_BATTLE_INIT_JP_TEXT2));
                                     x1_battleMsg(msgWork.text);
                                     x1_dataBoxInc(b18, b17);
                                     goto block_27;
@@ -4173,9 +4176,14 @@ void x1_specInoriProc(void) {
         }
     }
     printf(x1_battleInitInoriItemText, item);
-    strcpy(msgWork.text, x1_text(X1_TEXT_OV01_BATTLE_INIT_AQUIRED_TEXT));
-    strcat(msgWork.text, *x1_dataItmNameGet(item));
-    strcat(msgWork.text, x1_text(X1_TEXT_OV01_BATTLE_INIT_JP_TEXT2));
+    {
+        const char **slot = x1_dataItmNameGet(item);
+        const char *item_name = (slot && *slot) ? *slot : "";
+
+        x1_eMessageCpyN(msgWork.text, sizeof(msgWork.text), x1_text(X1_TEXT_OV01_BATTLE_INIT_AQUIRED_TEXT));
+        x1_eMessageCatN(msgWork.text, sizeof(msgWork.text), item_name);
+        x1_eMessageCatN(msgWork.text, sizeof(msgWork.text), x1_text(X1_TEXT_OV01_BATTLE_INIT_JP_TEXT2));
+    }
     x1_battleMsg(msgWork.text);
     x1_dataBoxInc(0, item);
 }
@@ -4220,15 +4228,15 @@ int x1_specNusumuProc(ScenarioBatExec *arg0, BattleUnit **arg1) {
     if (id != 0) {
         name = x1_itemNameGet(grp, id);
         if (name != 0) {
-            strcpy(msgWork.text, x1_text(X1_TEXT_OV01_BATTLE_INIT_STOLE));
-            strcat(msgWork.text, name);
-            strcat(msgWork.text, x1_text(X1_TEXT_OV01_BATTLE_INIT_JP_TEXT2));
+            x1_eMessageCpyN(msgWork.text, sizeof(msgWork.text), x1_text(X1_TEXT_OV01_BATTLE_INIT_STOLE));
+            x1_eMessageCatN(msgWork.text, sizeof(msgWork.text), name);
+            x1_eMessageCatN(msgWork.text, sizeof(msgWork.text), x1_text(X1_TEXT_OV01_BATTLE_INIT_JP_TEXT2));
             x1_dataBoxInc(grp, id);
             return 1;
         }
         return 0;
     }
-    strcpy(msgWork.text, x1_text(X1_TEXT_OV01_BATTLE_INIT_COULDN_T_STEAL_ANYTHING));
+    x1_eMessageCpyN(msgWork.text, sizeof(msgWork.text), x1_text(X1_TEXT_OV01_BATTLE_INIT_COULDN_T_STEAL_ANYTHING));
     return 0;
 }
 

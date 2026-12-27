@@ -315,6 +315,10 @@ static int abInit_3[2] = {0, 0};
 /* The late drawing hooks of the render step, kept while the robot game runs. */
 static XglRenderFadeCallback x1_s_stack[8];
 
+static void _CopyBattleName(char *dst, size_t dst_size, const char *src) {
+    snprintf(dst, dst_size, "%s", src ? src : "");
+}
+
 /* Picks the enemy character for the player slot and writes its name and three weapon names. */
 static void _GetEnemyChar(RgBattleInitPlayer *names, int player) {
     RgWeaponEssence *weapons[3];
@@ -325,11 +329,12 @@ static void _GetEnemyChar(RgBattleInitPlayer *names, int player) {
     if (x1_RgSelectGetEnemyWeapons(weapons, charId) != 0) {
         i = 0;
         while (i < 3) {
-            strcpy(names[player].weapons.names[i], weapons[i]->databaseName);
+            _CopyBattleName(names[player].weapons.names[i], sizeof(names[player].weapons.names[i]),
+                            weapons[i]->databaseName);
             i++;
         }
     }
-    strcpy(names[player].actorName, x1_RgActorCharIDToName(charId));
+    _CopyBattleName(names[player].actorName, sizeof(names[player].actorName), x1_RgActorCharIDToName(charId));
 }
 
 /*
@@ -339,40 +344,58 @@ static void _GetEnemyChar(RgBattleInitPlayer *names, int player) {
 static void _GetHardEnemyChar(RgBattleInitPlayer *names, int player, unsigned int stage) {
     switch (stage) {
     case 0:
-        strcpy(names[player].actorName, x1_RgActorCharIDToName(2));
-        strcpy(names[player].weapons.names[0], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_SMG32_VX));
-        strcpy(names[player].weapons.names[1], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BA15_VX));
-        strcpy(names[player].weapons.names[2], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_SMP53_AG));
+        _CopyBattleName(names[player].actorName, sizeof(names[player].actorName), x1_RgActorCharIDToName(2));
+        _CopyBattleName(names[player].weapons.names[0], sizeof(names[player].weapons.names[0]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_SMG32_VX));
+        _CopyBattleName(names[player].weapons.names[1], sizeof(names[player].weapons.names[1]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BA15_VX));
+        _CopyBattleName(names[player].weapons.names[2], sizeof(names[player].weapons.names[2]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_SMP53_AG));
         break;
     case 1:
-        strcpy(names[player].actorName, x1_RgActorCharIDToName(3));
-        strcpy(names[player].weapons.names[0], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_DLC02_AG4));
-        strcpy(names[player].weapons.names[1], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_UNARMED));
-        strcpy(names[player].weapons.names[2], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_CB85_VX));
+        _CopyBattleName(names[player].actorName, sizeof(names[player].actorName), x1_RgActorCharIDToName(3));
+        _CopyBattleName(names[player].weapons.names[0], sizeof(names[player].weapons.names[0]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_DLC02_AG4));
+        _CopyBattleName(names[player].weapons.names[1], sizeof(names[player].weapons.names[1]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_UNARMED));
+        _CopyBattleName(names[player].weapons.names[2], sizeof(names[player].weapons.names[2]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_CB85_VX));
         break;
     case 2:
-        strcpy(names[player].actorName, x1_RgActorCharIDToName(1));
-        strcpy(names[player].weapons.names[0], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HMP_AG5));
-        strcpy(names[player].weapons.names[1], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HGG_AG5));
-        strcpy(names[player].weapons.names[2], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BMP_AG5));
+        _CopyBattleName(names[player].actorName, sizeof(names[player].actorName), x1_RgActorCharIDToName(1));
+        _CopyBattleName(names[player].weapons.names[0], sizeof(names[player].weapons.names[0]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HMP_AG5));
+        _CopyBattleName(names[player].weapons.names[1], sizeof(names[player].weapons.names[1]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HGG_AG5));
+        _CopyBattleName(names[player].weapons.names[2], sizeof(names[player].weapons.names[2]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BMP_AG5));
         break;
     case 3:
-        strcpy(names[player].actorName, x1_RgActorCharIDToName(4));
-        strcpy(names[player].weapons.names[0], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HG75_VX));
-        strcpy(names[player].weapons.names[1], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HG75_VX));
-        strcpy(names[player].weapons.names[2], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_ECM1_VX));
+        _CopyBattleName(names[player].actorName, sizeof(names[player].actorName), x1_RgActorCharIDToName(4));
+        _CopyBattleName(names[player].weapons.names[0], sizeof(names[player].weapons.names[0]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HG75_VX));
+        _CopyBattleName(names[player].weapons.names[1], sizeof(names[player].weapons.names[1]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_HG75_VX));
+        _CopyBattleName(names[player].weapons.names[2], sizeof(names[player].weapons.names[2]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_ECM1_VX));
         break;
     case 9999:
-        strcpy(names[player].actorName, x1_RgActorCharIDToName(5));
-        strcpy(names[player].weapons.names[0], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_LG10_AG));
-        strcpy(names[player].weapons.names[1], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BSW13_AG));
-        strcpy(names[player].weapons.names[2], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_AIRD_AG2));
+        _CopyBattleName(names[player].actorName, sizeof(names[player].actorName), x1_RgActorCharIDToName(5));
+        _CopyBattleName(names[player].weapons.names[0], sizeof(names[player].weapons.names[0]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_LG10_AG));
+        _CopyBattleName(names[player].weapons.names[1], sizeof(names[player].weapons.names[1]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BSW13_AG));
+        _CopyBattleName(names[player].weapons.names[2], sizeof(names[player].weapons.names[2]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_AIRD_AG2));
         break;
     case 9998:
-        strcpy(names[player].actorName, x1_RgActorCharIDToName(0));
-        strcpy(names[player].weapons.names[0], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_FLM64_AG));
-        strcpy(names[player].weapons.names[1], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_LG24_VX));
-        strcpy(names[player].weapons.names[2], x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BMP45_VX));
+        _CopyBattleName(names[player].actorName, sizeof(names[player].actorName), x1_RgActorCharIDToName(0));
+        _CopyBattleName(names[player].weapons.names[0], sizeof(names[player].weapons.names[0]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_FLM64_AG));
+        _CopyBattleName(names[player].weapons.names[1], sizeof(names[player].weapons.names[1]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_LG24_VX));
+        _CopyBattleName(names[player].weapons.names[2], sizeof(names[player].weapons.names[2]),
+                        x1_text(X1_TEXT_OV12_MAIN_WEAPON_NAME_BMP45_VX));
         break;
     default: _GetEnemyChar(names, player); break;
     }
@@ -485,12 +508,14 @@ static int _SelectOneChar(RgBattleInit *init, int player) {
     if (result == 1) {
         character = &init->players[player];
         x1_RgSelectAGWSGetSelectData(selector, &s_ainData_4[player]);
-        strcpy(character->actorName, x1_RgActorCharIDToName(x1_RgSelectAGWSGetCollectData(selector, weapons)));
+        _CopyBattleName(character->actorName, sizeof(character->actorName),
+                        x1_RgActorCharIDToName(x1_RgSelectAGWSGetCollectData(selector, weapons)));
         for (i = 0; i < 3; i++) {
             if (weapons[i] == 0) {
                 character->weapons.names[i][0] = x1_mainEmptyWeaponName[0];
             } else {
-                strcpy(character->weapons.names[i], weapons[i]->databaseName);
+                _CopyBattleName(character->weapons.names[i], sizeof(character->weapons.names[i]),
+                                weapons[i]->databaseName);
             }
         }
     }

@@ -23,18 +23,21 @@
 #define UMN_EVENT_SPEAKER_SHION 2
 
 /*
- * One 0x90-byte mail header record per mail_id (UmnMailHeaderCreate clears 128
- * of them, 0x4800 bytes, and fills them from the header.lst records).
+ * One mail header record per mail_id (UmnMailHeaderCreate clears UMN_MAIL_COUNT
+ * of them and fills them from the header.lst records). Sender and subject are
+ * enlarged from 0x40 to 0x80 bytes to accommodate translated mail headers.
  */
+#define UMN_MAIL_HEADER_TEXT_SIZE 0x80
+
 typedef struct UmnMailHeader {
-    char sender[0x40];                             /* +0x00: the Sender line of header.lst */
-    char subject[0x40];                            /* +0x40 */
-    unsigned char reply_ids[UMN_MAIL_REPLY_COUNT]; /* +0x80: the mails the player can send as a reply, 0 = unused */
+    char sender[UMN_MAIL_HEADER_TEXT_SIZE];        /* the Sender line of header.lst */
+    char subject[UMN_MAIL_HEADER_TEXT_SIZE];       /* the Subject line of header.lst */
+    unsigned char reply_ids[UMN_MAIL_REPLY_COUNT]; /* the mails the player can send as a reply, 0 = unused */
     unsigned char unmodeled_83;
-    unsigned short scenario_limit;                     /* +0x84 */
-    unsigned char attach;                              /* +0x86: attachment id, 0 = none */
-    unsigned char kosmos_items[UMN_MAIL_KOSMOS_ITEMS]; /* +0x87 */
-    int cost;                                          /* +0x8C */
+    unsigned short scenario_limit;
+    unsigned char attach;                              /* attachment id, 0 = none */
+    unsigned char kosmos_items[UMN_MAIL_KOSMOS_ITEMS];
+    int cost;
 } UmnMailHeader;
 
 /* One 8-byte speech record after the record-count header of uet_text_buf. */

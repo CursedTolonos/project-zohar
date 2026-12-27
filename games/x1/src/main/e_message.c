@@ -1,3 +1,5 @@
+#include <stdint.h>
+
 #include "common.h"
 #include "main/step_loop.h"
 #include "main/e_message.h"
@@ -6,9 +8,13 @@
 #include "x1_debug_text.h"
 
 /* Message string bytes: 1..25 start a font command (xglFontGetSPcodeSize
- * gives its argument bytes), 30 is followed by an icon id, 31 ends a page
- * (wait for a key), 32 is a space, 33..126 are single-byte glyphs. */
+ * gives its argument bytes), 27 is FONT_OP_GLYPH (followed by 1 glyph byte),
+ * 30 is followed by an icon id, 31 ends a page (wait for a key), 32 is a
+ * space, 33..126 are single-byte glyphs. */
 #define EMESSAGE_FONT_CMD_LAST 25
+#define EMESSAGE_FONT_CMD_POSITION 8
+#define EMESSAGE_FONT_CMD_CONFIG 21
+#define EMESSAGE_CODE_GLYPH 27
 #define EMESSAGE_CODE_ICON 30
 #define EMESSAGE_CODE_WAITKEY 31
 #define EMESSAGE_FONT_CMD_NEWLINE 10
@@ -700,6 +706,106 @@ void x1_eMessageCat(const char *src) {
         *dst = 0;
         MessageCpyEnd = dst;
     }
+}
+
+/* PORT: returns the byte length of the PS2 message token starting at p within max_read bytes,
+ * or 0 if p is at NUL or the token is truncated before max_read. Never reads past p + max_read. */
+static size_t eMessageTokenSize(const char *p, size_t max_read) {
+    unsigned char encoded_byte;
+    size_t step;
+
+    if (max_read == 0 || *p == 0) {
+        return 0;
+    }
+    encoded_byte = (unsigned char)*p;
+    if ((unsigned int)(encoded_byte - 1) < EMESSAGE_FONT_CMD_LAST) {
+        if ((encoded_byte == EMESSAGE_FONT_CMD_POSITION || encoded_byte == EMESSAGE_FONT_CMD_CONFIG) &&
+            max_read < 2) {
+            return 0;
+        }
+        step = (size_t)x1_xglFontGetSPcodeSize(encoded_byte, (const unsigned char *)p) + 1;
+    } else if (encoded_byte == EMESSAGE_CODE_ICON || encoded_byte == EMESSAGE_CODE_GLYPH) {
+        step = 2;
+    } else if (encoded_byte == EMESSAGE_CODE_WAITKEY || (unsigned int)(encoded_byte - 32) < 95) {
+        step = 1;
+    } else {
+        if (max_read < 2 || p[1] == 0) {
+            return 0;
+        }
+        step = 2;
+    }
+    if (step > max_read) {
+        return 0;
+    }
+    return step;
+}
+
+/* PORT: finds the logical terminator of a PS2 message buffer bounded by limit, stepping over
+ * font commands (which may contain zero operand bytes), glyph/icon codes and two-byte glyphs whole. */
+static char *eMessageFindEnd(char *dst, char *limit) {
+    char *p = dst;
+
+    while (p < limit) {
+        size_t step = eMessageTokenSize(p, (size_t)(limit - p));
+        if (step == 0) {
+            break;
+        }
+        p += step;
+    }
+    return p;
+}
+
+/* PORT: appends up to src_len bytes of src starting at dst without writing past limit (leaving
+ * room for the NUL at *dst <= *limit) and without reading past src + src_len, stopping before
+ * any font command, glyph/icon code or multi-byte glyph that would not fit whole in either the
+ * remaining source or destination. Always NUL-terminates and returns the new end pointer. */
+static char *eMessageAppendNN(char *dst, char *limit, const char *src, size_t src_len) {
+    if (src != 0) {
+        size_t src_remaining = src_len;
+
+        while (src_remaining > 0) {
+            size_t step = eMessageTokenSize(src, src_remaining);
+            if (step == 0 || step > (size_t)(limit - dst)) {
+                break;
+            }
+            for (size_t copied = 0; copied < step; copied++) {
+                *dst++ = *src++;
+            }
+            src_remaining -= step;
+        }
+    }
+    *dst = 0;
+    return dst;
+}
+
+void x1_eMessageCpyN(char *dst, size_t dst_size, const char *src) {
+    if (dst == 0 || dst_size == 0) {
+        return;
+    }
+    MessageCpyEnd = eMessageAppendNN(dst, dst + dst_size - 1, src, SIZE_MAX);
+}
+
+void x1_eMessageCpyNN(char *dst, size_t dst_size, const char *src, size_t src_len) {
+    if (dst == 0 || dst_size == 0) {
+        return;
+    }
+    MessageCpyEnd = eMessageAppendNN(dst, dst + dst_size - 1, src, src_len);
+}
+
+void x1_eMessageCatN(char *dst, size_t dst_size, const char *src) {
+    char *limit;
+    char *end;
+    size_t src_len = SIZE_MAX;
+
+    if (dst == 0 || dst_size == 0) {
+        return;
+    }
+    limit = dst + dst_size - 1;
+    end = eMessageFindEnd(dst, limit);
+    if (src != 0 && (uintptr_t)src >= (uintptr_t)dst && (uintptr_t)src <= (uintptr_t)end) {
+        src_len = (size_t)(end - src);
+    }
+    MessageCpyEnd = eMessageAppendNN(end, limit, src, src_len);
 }
 
 /* PORT: the width of one character in DrawType01's measure, proportional. */

@@ -24,23 +24,27 @@ typedef struct {
 } RgWpnPicEntry;
 
 /* Writes the remaining shots of a weapon into buffer as a count, a fraction or a percentage, by its rest unit. */
-void x1_RgDispWpnDat_CreateRestNumStr(RgWeapon *weapon, char *buffer) {
+void x1_RgDispWpnDat_CreateRestNumStr(RgWeapon *weapon, char *buffer, size_t buffer_size) {
     RgWeaponEssence *ess;
     unsigned int restUnit;
     float shotNum;
     float capacity;
 
+    if (buffer == 0 || buffer_size == 0) {
+        return;
+    }
     ess = x1_RgWeaponGetEss(weapon);
     restUnit = x1_RgWeaponGetRestUnit(weapon);
     shotNum = x1_RgWeaponGetShotNum(weapon);
     capacity = ess->capacity;
     switch (restUnit) {
     case RG_WEAPON_REST_UNIT_COUNT:
-        sprintf(buffer, x1_text(X1_TEXT_OV12_DISP_WPN_DAT_REST_NUM_FRACTION_FORMAT), (int)shotNum, (int)capacity);
+        snprintf(buffer, buffer_size, x1_text(X1_TEXT_OV12_DISP_WPN_DAT_REST_NUM_FRACTION_FORMAT), (int)shotNum,
+                 (int)capacity);
         break;
     case RG_WEAPON_REST_UNIT_PERCENT:
-        sprintf(buffer, x1_text(X1_TEXT_OV12_DISP_WPN_DAT_REST_NUM_PERCENT_FORMAT),
-                (int)(zgs_console_div(shotNum, capacity) * 100.0f));
+        snprintf(buffer, buffer_size, x1_text(X1_TEXT_OV12_DISP_WPN_DAT_REST_NUM_PERCENT_FORMAT),
+                 (int)(zgs_console_div(shotNum, capacity) * 100.0f));
         break;
     case RG_WEAPON_REST_UNIT_NONE: *buffer = 0; break;
     }
@@ -100,10 +104,13 @@ int x1_RgDispWpnDat_GetNameUVWH(const char *name, u64 *uvwh) {
 
 /* Writes the horizontal speed of a robot into buffer, with a small random offset when it moves; empties buffer for a
  * null robot. */
-void x1_RgDispWpnDat_CreateSpeedStr(RgStatus *robot, char *buffer) {
+void x1_RgDispWpnDat_CreateSpeedStr(RgStatus *robot, char *buffer, size_t buffer_size) {
     RgVector velocity;
     int speed;
 
+    if (buffer == 0 || buffer_size == 0) {
+        return;
+    }
     if (robot == 0) {
         *buffer = 0;
         return;
@@ -114,7 +121,7 @@ void x1_RgDispWpnDat_CreateSpeedStr(RgStatus *robot, char *buffer) {
     if (speed > 0) {
         speed = speed + (x1_XrgRandInt() & 3) - 1;
     }
-    sprintf(buffer, x1_text(X1_TEXT_OV12_DISP_WPN_DAT_SPEED_FORMAT), speed);
+    snprintf(buffer, buffer_size, x1_text(X1_TEXT_OV12_DISP_WPN_DAT_SPEED_FORMAT), speed);
 }
 
 /* TEXT: cells of the tables of this file that x1_text_mount fills. */

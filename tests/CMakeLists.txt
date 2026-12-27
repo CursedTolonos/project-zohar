@@ -530,6 +530,11 @@ if(TARGET zohar_x1_main AND ZOHAR_GAME_LINK_TESTS)
     get_target_property(_zohar_folder zohar BINARY_DIR)
     add_test(NAME test_x1_text COMMAND test_x1_text ${_zohar_folder}/x1.project.zpk ${CMAKE_CURRENT_BINARY_DIR})
 
+    # Bounded PS2 message string copy/concat helpers and translated UI buffer sizes (#149).
+    add_executable(test_x1_text_overflow test_x1_text_overflow.c)
+    target_link_libraries(test_x1_text_overflow PRIVATE zohar_x1_main zohar_x1_port zohar_x1_flags zohar_base)
+    add_test(NAME test_x1_text_overflow COMMAND test_x1_text_overflow)
+
     # The Xbox button symbols: the rewrite of the texts, the glyphs and the painted pictures.
     add_executable(test_x1_buttons test_x1_buttons.c)
     target_link_libraries(test_x1_buttons PRIVATE zohar_x1_port zohar_x1_main zohar_x1_flags zohar_base)

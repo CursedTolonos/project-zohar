@@ -753,69 +753,74 @@ void x1_MenuEtherInfoMain(void) {
     /* Help line for the current menu state. */
     switch (x1_MenuWork.state) {
     case ETHER_STATE_CHARACTER:
-        x1_eMessageCpy(text, characterHelp.text[0]);
+        x1_eMessageCpyN(text, sizeof(screen->text), characterHelp.text[0]);
         if (screen->helpHeld != 0 && x1_MenuWork.charDenied != 0) {
-            x1_eMessageCpy(text, x1_MenuCharNameGet(x1_MenuWork.chrNo));
-            x1_eMessageCat(characterHelp.text[1]);
+            x1_eMessageCpyN(text, sizeof(screen->text), x1_MenuCharNameGet(x1_MenuWork.chrNo));
+            x1_eMessageCatN(text, sizeof(screen->text), characterHelp.text[1]);
         }
         break;
     case ETHER_STATE_COMMAND:
         if (x1_MenuWork.commandCursor == ETHER_COMMAND_USE) {
-            x1_eMessageCpy(text, commandHelp.text[0]);
-            x1_eMessageCat(x1_MenuTextGet((x1_MenuWork.chrNo & 0xFFFF) + MENU_TEXT_TYPE_CHARACTER)->name);
-            x1_eMessageCat(commandHelp.text[4]);
+            x1_eMessageCpyN(text, sizeof(screen->text), commandHelp.text[0]);
+            x1_eMessageCatN(text, sizeof(screen->text),
+                            x1_MenuTextGet((x1_MenuWork.chrNo & 0xFFFF) + MENU_TEXT_TYPE_CHARACTER)->name);
+            x1_eMessageCatN(text, sizeof(screen->text), commandHelp.text[4]);
         } else {
-            x1_eMessageCpy(text, commandHelp.text[x1_MenuWork.commandCursor]);
+            x1_eMessageCpyN(text, sizeof(screen->text), commandHelp.text[x1_MenuWork.commandCursor]);
         }
         break;
     case ETHER_STATE_USE_LIST:
         if (x1_MenuWork.listSelect < 0) {
-            x1_eMessageCpy(text, x1_etherEmptyText);
+            x1_eMessageCpyN(text, sizeof(screen->text), x1_etherEmptyText);
         } else {
-            x1_eMessageCpy(text, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
+            x1_eMessageCpyN(text, sizeof(screen->text),
+                            x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
             if (screen->helpHeld == 1) {
                 int status = x1_MenuListGet(0)[x1_MenuWork.listSelect].status;
                 if (status == ETHER_USE_ROW_EP_SHORT) {
-                    x1_eMessageCpy(text, acquireHelp.text[5]);
+                    x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[5]);
                 } else if (status == ETHER_USE_ROW_BATTLE_ONLY) {
-                    x1_eMessageCpy(text, acquireHelp.text[7]);
+                    x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[7]);
                 }
             }
         }
         break;
     case ETHER_STATE_USE_TARGET:
         if (x1_MenuWork.listSelect < 0) {
-            x1_eMessageCpy(text, x1_etherEmptyText);
+            x1_eMessageCpyN(text, sizeof(screen->text), x1_etherEmptyText);
         } else {
-            x1_eMessageCpy(text, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
+            x1_eMessageCpyN(text, sizeof(screen->text),
+                            x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
         }
         break;
     case ETHER_STATE_EQUIP:
         if (x1_MenuWork.listSelect < 0) {
-            x1_eMessageCpy(text, x1_etherEmptyText);
+            x1_eMessageCpyN(text, sizeof(screen->text), x1_etherEmptyText);
         } else {
-            x1_eMessageCpy(text, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
+            x1_eMessageCpyN(text, sizeof(screen->text),
+                            x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
             if (screen->helpHeld == 1) {
                 MenuListEntry *rows = x1_MenuListGet(0);
                 if (rows[x1_MenuWork.listSelect].flag == 1 && rows[x1_MenuWork.listSelect].status == 0) {
-                    x1_eMessageCpy(text, capHelp);
+                    x1_eMessageCpyN(text, sizeof(screen->text), capHelp);
                 }
             }
         }
         break;
     case ETHER_STATE_EPTS_LIST:
         if (x1_MenuWork.listSelect >= 0) {
-            x1_eMessageCpy(text, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
+            x1_eMessageCpyN(text, sizeof(screen->text),
+                            x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.listSelect))->auxiliary);
             if (screen->helpHeld == 1 && x1_MenuWork.chrNo != x1_MenuEtherWhoCheck(x1_MenuWork.etherId) &&
                 x1_MenuListGet(0)[x1_MenuWork.listSelect].flag == 1) {
-                x1_eMessageCpy(text, acquireHelp.text[6]);
+                x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[6]);
             }
         } else {
-            x1_eMessageCpy(text, x1_etherEmptyText);
+            x1_eMessageCpyN(text, sizeof(screen->text), x1_etherEmptyText);
         }
         break;
     case ETHER_STATE_EPTS_ACTION:
-        x1_eMessageCpy(text, actionHelp.text[x1_MenuWork.menuCursor]);
+        x1_eMessageCpyN(text, sizeof(screen->text), actionHelp.text[x1_MenuWork.menuCursor]);
         if (screen->helpHeld == 1) {
             short cost = X1_OVERLAY_CALL(1, x1_dataEthGet)(x1_MenuWork.etherId)->pointCost;
             int points = ((PlayerRecord *)X1_OVERLAY_CALL(1, x1_dataPlChaGet)(x1_MenuWork.chrNo))->ether_points;
@@ -825,77 +830,81 @@ void x1_MenuEtherInfoMain(void) {
             if (cost < points) {
                 if (x1_MenuEtherJoutoCheck(x1_MenuWork.etherId) == 0) {
                     if (x1_MenuWork.menuCursor == ETHER_ACTION_EVOLVE) {
-                        x1_eMessageCpy(text, acquireHelp.text[3]);
+                        x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[3]);
                     } else {
-                        x1_eMessageCpy(text, acquireHelp.text[8]);
+                        x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[8]);
                     }
                 } else if (x1_MenuWork.slotCount == 0) {
                     if (x1_MenuWork.menuCursor == ETHER_ACTION_EVOLVE) {
-                        x1_eMessageCpy(text, acquireHelp.text[3]);
+                        x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[3]);
                     } else {
-                        x1_eMessageCpy(text, acquireHelp.text[8]);
+                        x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[8]);
                     }
                 }
             } else {
-                x1_eMessageCpy(text, acquireHelp.text[2]);
+                x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[2]);
             }
         }
         break;
     case ETHER_STATE_EVOLVE_SLOT:
-        x1_eMessageCpy(text, acquireHelp.text[0]);
-        x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[0]);
-        x1_eMessageCat(x1_etherPeriodNewlineText);
-        x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[1]);
-        if (screen->helpHeld == 1 && X1_OVERLAY_CALL(1, x1_dataEtherLearnGet)(x1_MenuWork.chrNo, x1_MenuWork.slotEther) != 0) {
-            x1_eMessageCpy(text, acquireHelp.text[4]);
-            x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[0]);
-            x1_eMessageCat(x1_etherPeriodText);
+        x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[0]);
+        x1_eMessageCatN(text, sizeof(screen->text), X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[0]);
+        x1_eMessageCatN(text, sizeof(screen->text), x1_etherPeriodNewlineText);
+        x1_eMessageCatN(text, sizeof(screen->text), X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[1]);
+        if (screen->helpHeld == 1 &&
+            X1_OVERLAY_CALL(1, x1_dataEtherLearnGet)(x1_MenuWork.chrNo, x1_MenuWork.slotEther) != 0) {
+            x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[4]);
+            x1_eMessageCatN(text, sizeof(screen->text),
+                            X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[0]);
+            x1_eMessageCatN(text, sizeof(screen->text), x1_etherPeriodText);
         }
         break;
     case ETHER_STATE_EVOLVE_CONFIRM:
     case ETHER_STATE_EVOLVE_DONE:
         if (x1_MenuWork.state == ETHER_STATE_EVOLVE_CONFIRM) {
-            x1_eMessageCpy(text, acquireHelp.text[0]);
+            x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[0]);
         } else {
-            x1_eMessageCpy(text, acquireHelp.text[1]);
+            x1_eMessageCpyN(text, sizeof(screen->text), acquireHelp.text[1]);
         }
-        x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[0]);
+        x1_eMessageCatN(text, sizeof(screen->text), X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.slotEther)[0]);
         if (x1_MenuWork.state == ETHER_STATE_EVOLVE_CONFIRM) {
-            x1_eMessageCat(x1_etherPeriodText);
+            x1_eMessageCatN(text, sizeof(screen->text), x1_etherPeriodText);
         } else {
-            x1_eMessageCat(x1_etherPeriodEndText);
+            x1_eMessageCatN(text, sizeof(screen->text), x1_etherPeriodEndText);
         }
         break;
     case ETHER_STATE_TRANSFER_TARGET:
-        x1_eMessageCpy(text, transferHelp.text[0]);
-        x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.etherId)[0]);
-        x1_eMessageCat(x1_etherPeriodText);
-        if (screen->helpHeld == 1 && X1_OVERLAY_CALL(1, x1_dataEtherLearnGet)(x1_MenuWork.targetChrNo, x1_MenuWork.etherId) != 0) {
-            x1_eMessageCpy(text, transferHelp.text[5]);
-            x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.etherId)[0]);
-            x1_eMessageCat(x1_etherPeriodText);
+        x1_eMessageCpyN(text, sizeof(screen->text), transferHelp.text[0]);
+        x1_eMessageCatN(text, sizeof(screen->text), X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.etherId)[0]);
+        x1_eMessageCatN(text, sizeof(screen->text), x1_etherPeriodText);
+        if (screen->helpHeld == 1 &&
+            X1_OVERLAY_CALL(1, x1_dataEtherLearnGet)(x1_MenuWork.targetChrNo, x1_MenuWork.etherId) != 0) {
+            x1_eMessageCpyN(text, sizeof(screen->text), transferHelp.text[5]);
+            x1_eMessageCatN(text, sizeof(screen->text),
+                            X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.etherId)[0]);
+            x1_eMessageCatN(text, sizeof(screen->text), x1_etherPeriodText);
         }
         break;
     case ETHER_STATE_TRANSFER_CONFIRM:
     case ETHER_STATE_TRANSFER_DONE: {
         short chrNo = x1_MenuEtherParty[x1_MenuWork.targetList[x1_MenuWork.targetCursor]];
-        x1_eMessageCpy(text, transferHelp.text[1]);
+        x1_eMessageCpyN(text, sizeof(screen->text), transferHelp.text[1]);
         if (x1_MenuWork.state == ETHER_STATE_TRANSFER_CONFIRM) {
-            x1_eMessageCat(x1_etherEmptyText);
+            x1_eMessageCatN(text, sizeof(screen->text), x1_etherEmptyText);
         } else {
-            x1_eMessageCat(x1_etherOfText);
+            x1_eMessageCatN(text, sizeof(screen->text), x1_etherOfText);
         }
-        x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.etherId)[0]);
+        x1_eMessageCatN(text, sizeof(screen->text), X1_OVERLAY_CALL(1, x1_dataEthNameGet)(x1_MenuWork.etherId)[0]);
         if (x1_MenuWork.state == ETHER_STATE_TRANSFER_CONFIRM) {
-            x1_eMessageCat(transferHelp.text[2]);
+            x1_eMessageCatN(text, sizeof(screen->text), transferHelp.text[2]);
         } else {
-            x1_eMessageCat(transferHelp.text[3]);
+            x1_eMessageCatN(text, sizeof(screen->text), transferHelp.text[3]);
         }
-        x1_eMessageCat(x1_MenuCharNameGet(chrNo));
+        x1_eMessageCatN(text, sizeof(screen->text), x1_MenuCharNameGet(chrNo));
         if (x1_MenuWork.state == ETHER_STATE_TRANSFER_CONFIRM) {
-            x1_eMessageCat(x1_etherQuestionText);
+            x1_eMessageCatN(text, sizeof(screen->text), x1_etherQuestionText);
         } else {
-            x1_eMessageCat(x1_text(X1_TEXT_MAIN_ETHER_COMPLETE_TEXT));
+            x1_eMessageCatN(text, sizeof(screen->text), x1_text(X1_TEXT_MAIN_ETHER_COMPLETE_TEXT));
         }
     } break;
     default: targetY = ETHER_OFFSCREEN_BOTTOM; break;

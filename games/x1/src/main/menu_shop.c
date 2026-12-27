@@ -268,7 +268,7 @@ enum {
 #define SHOP_POPUP_SLIDES_LEFT 1
 
 /* Description bar at the bottom (MenuShopInfo). */
-#define SHOP_INFO_MESSAGE_SIZE 128
+#define SHOP_INFO_MESSAGE_SIZE 256
 #define SHOP_INFO_HEIGHT 54
 #define SHOP_INFO_SHOWN_Y 386
 #define SHOP_INFO_HIDDEN_Y 480
@@ -1132,110 +1132,121 @@ static void MenuShopInfo(TskObject *task, void *data) {
     targetY = SHOP_INFO_SHOWN_Y;
     targetH = SHOP_INFO_HEIGHT;
     switch (x1_StepDrawRun ? -1 : MenuShopWork->state) {
-    case SHOP_STATE_MODE_SELECT: x1_eMessageCpy(work->message, mainPrompts[MenuShopWork->mode]); break;
+    case SHOP_STATE_MODE_SELECT:
+        x1_eMessageCpyN(work->message, sizeof(work->message), mainPrompts[MenuShopWork->mode]);
+        break;
     case SHOP_STATE_BUY_LIST:
     case SHOP_STATE_SELL_LIST:
         if (MenuShopWork->itemId == 0) {
-            x1_eMessageCpy(work->message, x1_menuShopBlankText);
+            x1_eMessageCpyN(work->message, sizeof(work->message), x1_menuShopBlankText);
         } else if ((MenuShopWork->itemId >> 16) == ITEM_KIND_AGWS) {
             if (MenuShopWork->modelId >= SHOP_AGWS_HYAMS_FIRST_ID)
-                x1_eMessageCpy(work->message, makerNames[0]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), makerNames[0]);
             else
-                x1_eMessageCpy(work->message, makerNames[1]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), makerNames[1]);
         } else {
-            x1_eMessageCpy(work->message, x1_MenuTextGet(MenuShopWork->itemId)->auxiliary);
+            x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuTextGet(MenuShopWork->itemId)->auxiliary);
         }
         break;
     case SHOP_STATE_QUANTITY:
         if (MenuShopWork->itemId != 0) {
-            x1_eMessageCpy(work->message, quantityPrompts[2]);
-            x1_eMessageCat(quantityPrompts[3]);
+            x1_eMessageCpyN(work->message, sizeof(work->message), quantityPrompts[2]);
+            x1_eMessageCatN(work->message, sizeof(work->message), quantityPrompts[3]);
         }
         break;
     case SHOP_STATE_CONFIRM:
         if (MenuShopWork->itemId != 0) {
             x1_s64 money;
 
-            x1_eMessageCpy(work->message, x1_MenuNumberTextGet(MenuShopWork->quantity, 2, 0));
-            x1_eMessageCat(countPrompts[2]);
-            x1_eMessageCat(x1_MenuTextGet(MenuShopWork->itemId)->name);
-            x1_eMessageCat(countPrompts[0]);
+            x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuNumberTextGet(MenuShopWork->quantity, 2, 0));
+            x1_eMessageCatN(work->message, sizeof(work->message), countPrompts[2]);
+            x1_eMessageCatN(work->message, sizeof(work->message), x1_MenuTextGet(MenuShopWork->itemId)->name);
+            x1_eMessageCatN(work->message, sizeof(work->message), countPrompts[0]);
             switch (MenuShopWork->mode) {
             case SHOP_MODE_BUY: money = x1_MenuBoxMoneyGet(MenuShopWork->itemId, 0) * MenuShopWork->quantity; break;
             default: money = x1_MenuBoxMoneyGet(MenuShopWork->itemId, 1) * MenuShopWork->quantity; break;
             }
-            x1_eMessageCat(x1_MenuNumberTextGet(money, 10, 0));
-            x1_eMessageCat(countPrompts[1]);
+            x1_eMessageCatN(work->message, sizeof(work->message), x1_MenuNumberTextGet(money, 10, 0));
+            x1_eMessageCatN(work->message, sizeof(work->message), countPrompts[1]);
         }
         break;
     case SHOP_STATE_RESULT:
         if (MenuShopWork->itemId != 0) {
-            x1_eMessageCpy(work->message, x1_MenuNumberTextGet(MenuShopWork->quantity, 2, 0));
-            x1_eMessageCat(resultPrompts[0]);
-            x1_eMessageCat(x1_MenuTextGet(MenuShopWork->itemId)->name);
-            x1_eMessageCat(x1_menuShopBlankText);
-            x1_eMessageCat(resultPrompts[MenuShopWork->mode + 1]);
+            x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuNumberTextGet(MenuShopWork->quantity, 2, 0));
+            x1_eMessageCatN(work->message, sizeof(work->message), resultPrompts[0]);
+            x1_eMessageCatN(work->message, sizeof(work->message), x1_MenuTextGet(MenuShopWork->itemId)->name);
+            x1_eMessageCatN(work->message, sizeof(work->message), x1_menuShopBlankText);
+            x1_eMessageCatN(work->message, sizeof(work->message), resultPrompts[MenuShopWork->mode + 1]);
         }
         break;
-    case SHOP_STATE_AGWS_MENU: x1_eMessageCpy(work->message, agwsPrompts[MenuShopWork->sortOption]); break;
+    case SHOP_STATE_AGWS_MENU:
+        x1_eMessageCpyN(work->message, sizeof(work->message), agwsPrompts[MenuShopWork->sortOption]);
+        break;
     case SHOP_STATE_RESTORE_UNIT:
     case SHOP_STATE_RESTORE_CONFIRM:
-        x1_eMessageCpy(work->message, x1_MenuCharNameGet(MenuShopWork->unitId));
-        x1_eMessageCat(exchangePrompts[0]);
+        x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuCharNameGet(MenuShopWork->unitId));
+        x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[0]);
         break;
     case SHOP_STATE_RESTORE_DONE:
-        x1_eMessageCpy(work->message, x1_MenuCharNameGet(MenuShopWork->unitId));
-        x1_eMessageCat(exchangePrompts[7]);
+        x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuCharNameGet(MenuShopWork->unitId));
+        x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[7]);
         break;
     case SHOP_STATE_AGWS_BUY_LIST:
         if (MenuShopWork->listIndex < 0 || MenuShopWork->equipmentId == 0) {
-            x1_eMessageCpy(work->message, x1_menuShopBlankText);
+            x1_eMessageCpyN(work->message, sizeof(work->message), x1_menuShopBlankText);
         } else {
-            x1_eMessageCpy(work->message, X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(MenuShopWork->equipmentId)[1]);
+            x1_eMessageCpyN(work->message, sizeof(work->message),
+                            X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(MenuShopWork->equipmentId)[1]);
         }
         break;
     case SHOP_STATE_AGWS_BUY_UNIT:
     case SHOP_STATE_AGWS_BUY_CONFIRM:
         if (MenuShopWork->listIndex >= 0) {
             unit = (CalcUnitParam *)X1_OVERLAY_CALL(1, x1_dataUnitOrgGet)(MenuShopWork->unitId);
-            x1_eMessageCpy(work->message, x1_MenuCharNameGet(MenuShopWork->unitId));
-            x1_eMessageCat(exchangePrompts[1]);
+            x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuCharNameGet(MenuShopWork->unitId));
+            x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[1]);
             if (MenuShopWork->sort_mode_selector != 0) {
                 value = unit->frameId;
                 if (value != 0)
-                    x1_eMessageCat(*X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(value));
-                x1_eMessageCat(exchangePrompts[2]);
-                x1_eMessageCat(exchangePrompts[3]);
+                    x1_eMessageCatN(work->message, sizeof(work->message),
+                                    *X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(value));
+                x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[2]);
+                x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[3]);
                 if (MenuShopWork->equipmentId != 0)
-                    x1_eMessageCat(*X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(MenuShopWork->equipmentId));
+                    x1_eMessageCatN(work->message, sizeof(work->message),
+                                    *X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(MenuShopWork->equipmentId));
             } else {
                 value = unit->engineId;
                 if (value != 0)
-                    x1_eMessageCat(*X1_OVERLAY_CALL(1, x1_dataEngNameGet)(value));
-                x1_eMessageCat(exchangePrompts[2]);
-                x1_eMessageCat(exchangePrompts[3]);
+                    x1_eMessageCatN(work->message, sizeof(work->message),
+                                    *X1_OVERLAY_CALL(1, x1_dataEngNameGet)(value));
+                x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[2]);
+                x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[3]);
                 if (MenuShopWork->equipmentId != 0)
-                    x1_eMessageCat(*X1_OVERLAY_CALL(1, x1_dataEngNameGet)(MenuShopWork->equipmentId));
+                    x1_eMessageCatN(work->message, sizeof(work->message),
+                                    *X1_OVERLAY_CALL(1, x1_dataEngNameGet)(MenuShopWork->equipmentId));
             }
-            x1_eMessageCat(x1_text(X1_TEXT_MAIN_MENU_SHOP_PERIOD_TEXT_2));
+            x1_eMessageCatN(work->message, sizeof(work->message), x1_text(X1_TEXT_MAIN_MENU_SHOP_PERIOD_TEXT_2));
         } else {
-            x1_eMessageCpy(work->message, x1_menuShopBlankText);
+            x1_eMessageCpyN(work->message, sizeof(work->message), x1_menuShopBlankText);
         }
         break;
     case SHOP_STATE_AGWS_BUY_DONE:
-        x1_eMessageCpy(work->message, x1_MenuCharNameGet(MenuShopWork->unitId));
+        x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuCharNameGet(MenuShopWork->unitId));
         if (MenuShopWork->sort_mode_selector != 0) {
-            x1_eMessageCat(exchangePrompts[4]);
-            x1_eMessageCat(exchangePrompts[6]);
+            x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[4]);
+            x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[6]);
             if (MenuShopWork->equipmentId != 0)
-                x1_eMessageCat(*X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(MenuShopWork->equipmentId));
+                x1_eMessageCatN(work->message, sizeof(work->message),
+                                *X1_OVERLAY_CALL(1, x1_dataFrmNameGet)(MenuShopWork->equipmentId));
         } else {
-            x1_eMessageCat(exchangePrompts[5]);
-            x1_eMessageCat(exchangePrompts[6]);
+            x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[5]);
+            x1_eMessageCatN(work->message, sizeof(work->message), exchangePrompts[6]);
             if (MenuShopWork->equipmentId != 0)
-                x1_eMessageCat(*X1_OVERLAY_CALL(1, x1_dataEngNameGet)(MenuShopWork->equipmentId));
+                x1_eMessageCatN(work->message, sizeof(work->message),
+                                *X1_OVERLAY_CALL(1, x1_dataEngNameGet)(MenuShopWork->equipmentId));
         }
-        x1_eMessageCat(x1_menuShopPeriodEndText);
+        x1_eMessageCatN(work->message, sizeof(work->message), x1_menuShopPeriodEndText);
         break;
     default: targetY = SHOP_INFO_HIDDEN_Y; break;
     }

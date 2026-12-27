@@ -4,6 +4,7 @@
 #include "main/menu_1.h"
 #include "main/window_tex_load.h"
 #include "main/e_battle_win_open.h"
+#include "main/e_message.h"
 #include "main/menu_top_command_check.h"
 #include "main/e_number_main.h"
 #include "main/end_print.h"
@@ -199,7 +200,7 @@ typedef struct MenuItemInfoWork {
     int color;
     WindowDX window;
     MenuTopInfoPanel text; /* the help text panel MenuInfoWindow draws */
-    char buffer[128];
+    char buffer[256];
 } MenuItemInfoWork;
 
 typedef struct MenuItemInfoLabels {
@@ -843,14 +844,15 @@ void x1_MenuItemInfoMain(void) {
     case MENU_ITEM_MODE_PICK:
         if (!x1_StepDrawRun && x1_MenuWork.busy == 0) {
             if (x1_MenuWork.selectDir >= 0) {
-                strcpy(info->buffer, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectDir))->auxiliary);
+                x1_eMessageCpyN(info->buffer, sizeof(info->buffer),
+                                x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectDir))->auxiliary);
                 if (x1_MenuWork.listTab == MENU_ITEM_TAB_ITEMS && info->help == 1) {
                     signed char use = x1_MenuListGet(0)[x1_MenuWork.selectDir].status;
 
                     if (use == MENU_ITEM_ROW_UNAVAILABLE) {
-                        strcpy(info->buffer, helpLabels.unavailable);
+                        x1_eMessageCpyN(info->buffer, sizeof(info->buffer), helpLabels.unavailable);
                     } else if (use == MENU_ITEM_ROW_RESTRICTED) {
-                        strcpy(info->buffer, helpLabels.restricted);
+                        x1_eMessageCpyN(info->buffer, sizeof(info->buffer), helpLabels.restricted);
                     }
                 }
             } else {
@@ -863,11 +865,13 @@ void x1_MenuItemInfoMain(void) {
             break;
         }
         if (x1_MenuWork.sortSelection == MENU_ITEM_SORT_CANCEL) {
-            strcpy(info->buffer, labels.cancel);
+            x1_eMessageCpyN(info->buffer, sizeof(info->buffer), labels.cancel);
         } else {
-            strcpy(info->buffer, labels.sortPrefix);
-            strcat(info->buffer, labels.sortMethods[x1_MenuWork.sortSelection]);
-            strcat(info->buffer, x1_menuItemPeriodText);
+            const char *sortMethod = labels.sortMethods[x1_MenuWork.sortSelection];
+
+            x1_eMessageCpyN(info->buffer, sizeof(info->buffer), labels.sortPrefix);
+            x1_eMessageCatN(info->buffer, sizeof(info->buffer), sortMethod);
+            x1_eMessageCatN(info->buffer, sizeof(info->buffer), x1_menuItemPeriodText);
         }
         break;
     case MENU_ITEM_MODE_SEGMENT:
@@ -1905,67 +1909,67 @@ int x1_subRoboPartsCheck(int part) {
  * The name of the rare item of the selected segment, and its description written to
  * description: the owned parts decide which of the two items of a pair shows.
  */
-static const char *menuItemSegmentRareText(MenuItemSegmentWork *segment, char *description) {
+static const char *menuItemSegmentRareText(MenuItemSegmentWork *segment, char *description, size_t description_size) {
     const char *itemName;
 
     switch (segment->selected) {
     case 0:
         if (segment->ownedParts & 0x40) {
             itemName = x1_MenuSegmentItemNameGet(19);
-            strcpy(description, x1_MenuSegmentInfoTextGet(19));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(19));
         } else {
             itemName = x1_dataEvtItmNameGet(56);
-            strcpy(description, x1_MenuSegmentInfoTextGet(segment->selected + 1));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(segment->selected + 1));
         }
         break;
     case 1:
         if (segment->ownedParts & 0x80) {
             itemName = x1_MenuSegmentItemNameGet(21);
-            strcpy(description, x1_MenuSegmentInfoTextGet(21));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(21));
         } else {
             itemName = x1_dataEvtItmNameGet(59);
-            strcpy(description, x1_MenuSegmentInfoTextGet(segment->selected + 1));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(segment->selected + 1));
         }
         break;
     case 8:
         if (segment->ownedParts & 0x100) {
             itemName = x1_MenuSegmentItemNameGet(20);
-            strcpy(description, x1_MenuSegmentInfoTextGet(20));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(20));
         } else {
             itemName = x1_dataEvtItmNameGet(58);
-            strcpy(description, x1_MenuSegmentInfoTextGet(segment->selected + 1));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(segment->selected + 1));
         }
         break;
     case 6:
         if (segment->ownedParts & 0x100) {
             itemName = x1_MenuSegmentItemNameGet(20);
-            strcpy(description, x1_MenuSegmentInfoTextGet(20));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(20));
         } else {
             itemName = x1_dataEvtItmNameGet(57);
-            strcpy(description, x1_MenuSegmentInfoTextGet(segment->selected + 1));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(segment->selected + 1));
         }
         break;
     case 7:
         if (segment->ownedParts & 0x200) {
             itemName = x1_MenuSegmentItemNameGet(22);
-            strcpy(description, x1_MenuSegmentInfoTextGet(22));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(22));
         } else {
             itemName = x1_dataEvtItmNameGet(61);
-            strcpy(description, x1_MenuSegmentInfoTextGet(segment->selected + 1));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(segment->selected + 1));
         }
         break;
     case 2:
         if (segment->ownedParts & 0x200) {
             itemName = x1_MenuSegmentItemNameGet(22);
-            strcpy(description, x1_MenuSegmentInfoTextGet(22));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(22));
         } else {
             itemName = x1_dataEvtItmNameGet(60);
-            strcpy(description, x1_MenuSegmentInfoTextGet(segment->selected + 1));
+            x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(segment->selected + 1));
         }
         break;
     default:
         itemName = x1_MenuSegmentItemNameGet(segment->selected + 1);
-        strcpy(description, x1_MenuSegmentInfoTextGet(segment->selected + 1));
+        x1_eMessageCpyN(description, description_size, x1_MenuSegmentInfoTextGet(segment->selected + 1));
         break;
     }
     return itemName;
@@ -2197,7 +2201,7 @@ void x1_MenuItemSegmentMain(void) {
 
         if (segment->rows[segment->selected].flags & MENU_SEGMENT_ROW_RARE_ITEM) {
             if (!x1_StepDrawRun) {
-                itemName = menuItemSegmentRareText(segment, description);
+                itemName = menuItemSegmentRareText(segment, description, sizeof(info->buffer));
                 segment->text[1].text = itemName;
             }
             segment->text[1].x = segment->windows[1].x + 7;
@@ -2886,7 +2890,7 @@ const float x1_iconAngleStep = 0.44879895448684692f;
 
 const unsigned char x1_emptyText[8] = "";
 
-const char x1_menuItemPeriodText[8] = ".";
+const char x1_menuItemPeriodText[8] = {'.', '\0'};
 
 const char x1_debugItemLabel[8] = "item";
 

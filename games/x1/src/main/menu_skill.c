@@ -273,52 +273,62 @@ void x1_MenuSkillInfoMain(void) {
         /* Help text for the current menu state. */
         switch (x1_MenuWork.state) {
         case SKILL_CHARACTER:
-            x1_eMessageCpy(work->message, characterHelp[0]);
+            x1_eMessageCpyN(work->message, sizeof(work->message), characterHelp[0]);
             if (work->reasonShown != 0 && x1_MenuWork.char_denied != 0) {
-                x1_eMessageCpy(work->message, x1_MenuCharNameGet(x1_MenuWork.characterNo));
-                x1_eMessageCat(characterHelp[1]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuCharNameGet(x1_MenuWork.characterNo));
+                x1_eMessageCatN(work->message, sizeof(work->message), characterHelp[1]);
             }
             break;
-        case SKILL_COMMAND: x1_eMessageCpy(work->message, commandHelp[x1_MenuWork.commandCursor]); break;
+        case SKILL_COMMAND:
+            x1_eMessageCpyN(work->message, sizeof(work->message), commandHelp[x1_MenuWork.commandCursor]);
+            break;
         case SKILL_LEARN:
         case SKILL_CONFIRM:
             if (x1_MenuWork.flags & MENU_FLAG_ENTER)
                 work->selected = -1;
             if (x1_MenuWork.list_select < 0) {
-                x1_eMessageCpy(work->message, x1_skillEmptyText);
+                x1_eMessageCpyN(work->message, sizeof(work->message), x1_skillEmptyText);
             } else if ((short)x1_MenuSortGet(0, x1_MenuWork.list_select) != 0) {
-                SkillRecord *skill = (SkillRecord *)X1_OVERLAY_CALL(1, x1_dataAccGet)((short)x1_MenuSortGet(0, x1_MenuWork.list_select));
+                SkillRecord *skill =
+                    (SkillRecord *)X1_OVERLAY_CALL(1, x1_dataAccGet)((short)x1_MenuSortGet(0, x1_MenuWork.list_select));
 
                 if (work->reasonShown == 0) {
-                    x1_eMessageCpy(work->message, skillHelp[0]);
+                    x1_eMessageCpyN(work->message, sizeof(work->message), skillHelp[0]);
                     if (skill->prerequisite != 0)
-                        x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataSklNameGet)(skill->prerequisite)[0]);
-                    x1_eMessageCat(skillHelp[1]);
+                        x1_eMessageCatN(work->message, sizeof(work->message),
+                                        X1_OVERLAY_CALL(1, x1_dataSklNameGet)(skill->prerequisite)[0]);
+                    x1_eMessageCatN(work->message, sizeof(work->message), skillHelp[1]);
                     if (skill->prerequisite != 0)
-                        x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataSklNameGet)(skill->prerequisite)[1]);
+                        x1_eMessageCatN(work->message, sizeof(work->message),
+                                        X1_OVERLAY_CALL(1, x1_dataSklNameGet)(skill->prerequisite)[1]);
                 } else if (x1_MenuWork.list_accessory != 0) {
-                    if (((SkillRecord *)X1_OVERLAY_CALL(1, x1_dataAccGet)(x1_MenuWork.list_accessory))->prerequisite == 0)
-                        x1_eMessageCpy(work->message, learnHelp[1]);
-                    else if (X1_OVERLAY_CALL(1, x1_dataSkillLearnGet)(x1_MenuWork.characterNo, skill->prerequisite) != 0)
-                        x1_eMessageCpy(work->message, learnHelp[0]);
+                    if (((SkillRecord *)X1_OVERLAY_CALL(1, x1_dataAccGet)(x1_MenuWork.list_accessory))->prerequisite ==
+                        0)
+                        x1_eMessageCpyN(work->message, sizeof(work->message), learnHelp[1]);
+                    else if (X1_OVERLAY_CALL(1, x1_dataSkillLearnGet)(x1_MenuWork.characterNo, skill->prerequisite) !=
+                             0)
+                        x1_eMessageCpyN(work->message, sizeof(work->message), learnHelp[0]);
                 }
             }
             break;
         case SKILL_EXTRACT:
             if (x1_MenuWork.flags & MENU_FLAG_ENTER) {
-                SkillRecord *skill = (SkillRecord *)X1_OVERLAY_CALL(1, x1_dataAccGet)((short)x1_MenuSortGet(0, x1_MenuWork.list_select));
+                SkillRecord *skill =
+                    (SkillRecord *)X1_OVERLAY_CALL(1, x1_dataAccGet)((short)x1_MenuSortGet(0, x1_MenuWork.list_select));
 
-                x1_eMessageCpy(work->message, skillHelp[0]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), skillHelp[0]);
                 if (skill->prerequisite != 0)
-                    x1_eMessageCat(X1_OVERLAY_CALL(1, x1_dataSklNameGet)(skill->prerequisite)[0]);
-                x1_eMessageCat(skillHelp[2]);
+                    x1_eMessageCatN(work->message, sizeof(work->message),
+                                    X1_OVERLAY_CALL(1, x1_dataSklNameGet)(skill->prerequisite)[0]);
+                x1_eMessageCatN(work->message, sizeof(work->message), skillHelp[2]);
             }
             break;
         case SKILL_EQUIP:
             if (x1_MenuWork.list_select >= 0)
-                x1_eMessageCpy(work->message, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.list_select))->auxiliary);
+                x1_eMessageCpyN(work->message, sizeof(work->message),
+                                x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.list_select))->auxiliary);
             else
-                x1_eMessageCpy(work->message, x1_skillEmptyText);
+                x1_eMessageCpyN(work->message, sizeof(work->message), x1_skillEmptyText);
             break;
         default: target = SKILL_OFFSCREEN_BOTTOM; break;
         }

@@ -1,6 +1,7 @@
 #include "main/step_loop.h"
 #include "common.h"
 #include "main/e_battle_win_open.h"
+#include "main/e_message.h"
 #include "main/open_close_main.h"
 #include "main/end_print.h"
 #include "main/e_number_main.h"
@@ -1495,13 +1496,13 @@ static void MenuFileInfo(TskObject *task, void *data) {
 
             if (update_text) {
                 if (x1_FileWork->use_hdd) {
-                    x1_eMessageCpy(view->text, operation_text.text[2]);
-                    x1_eMessageCat(x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                    x1_eMessageCat(operation_text.text[1]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), operation_text.text[2]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                    x1_eMessageCatN(view->text, sizeof(view->text), operation_text.text[1]);
                 } else {
-                    x1_eMessageCpy(view->text, operation_text.text[2]);
-                    x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                    x1_eMessageCat(operation_text.text[0]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), operation_text.text[2]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                    x1_eMessageCatN(view->text, sizeof(view->text), operation_text.text[0]);
                 }
             }
             target_y = 352;
@@ -1510,56 +1511,63 @@ static void MenuFileInfo(TskObject *task, void *data) {
         }
         case FILE_STATE_SLOT_LIST:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, list_text.text[x1_FileWork->text_index]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), list_text.text[x1_FileWork->text_index]);
             target_y = 404;
             target_height = 30;
             break;
         case FILE_STATE_SLOT_REJECTED:
             /* PORT: the autosave entry says why it cannot be chosen. */
             if (x1_FileWork->selected_slot == FILE_ENTRY_AUTOSAVE) {
-                x1_eMessageCpy(view->text,
-                               x1_FileObjectDataSystem->state[FILE_ENTRY_AUTOSAVE] == FILE_SLOT_AUTO_NONE &&
-                                       x1_FileWork->text_index == FILE_MODE_LOAD
-                                   ? fileAutoEmpty
-                                   : x1_FileWork->text_index == FILE_MODE_SAVE ? fileAutoLocked
-                                                                              : slot_state_text.text[1][1]);
+                x1_eMessageCpyN(view->text, sizeof(view->text),
+                                x1_FileObjectDataSystem->state[FILE_ENTRY_AUTOSAVE] == FILE_SLOT_AUTO_NONE &&
+                                        x1_FileWork->text_index == FILE_MODE_LOAD
+                                    ? fileAutoEmpty
+                                    : x1_FileWork->text_index == FILE_MODE_SAVE ? fileAutoLocked
+                                                                                : slot_state_text.text[1][1]);
                 break;
             }
             switch (x1_FileObjectDataSystem->state[x1_FileWork->selected_slot]) {
-            case FILE_SLOT_NEW: x1_eMessageCpy(view->text, slot_state_text.text[x1_FileWork->text_index][2]); break;
-            case FILE_SLOT_FULL: x1_eMessageCpy(view->text, slot_state_text.text[x1_FileWork->text_index][0]); break;
-            case FILE_SLOT_CORRUPT: x1_eMessageCpy(view->text, slot_state_text.text[x1_FileWork->text_index][1]); break;
+            case FILE_SLOT_NEW:
+                x1_eMessageCpyN(view->text, sizeof(view->text), slot_state_text.text[x1_FileWork->text_index][2]);
+                break;
+            case FILE_SLOT_FULL:
+                x1_eMessageCpyN(view->text, sizeof(view->text), slot_state_text.text[x1_FileWork->text_index][0]);
+                break;
+            case FILE_SLOT_CORRUPT:
+                x1_eMessageCpyN(view->text, sizeof(view->text), slot_state_text.text[x1_FileWork->text_index][1]);
+                break;
             }
             break;
         case FILE_STATE_CONFIRM_SLOT:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
                 if (x1_FileWork->text_index == FILE_MODE_SAVE) {
                     if (x1_FileWork->use_hdd) {
-                        x1_eMessageCpy(view->text, x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                        x1_eMessageCpyN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
                         if (x1_FileObjectDataSystem->state[x1_FileWork->selected_slot] == FILE_SLOT_NEW)
-                            x1_eMessageCat(confirmation_text.text[10]);
+                            x1_eMessageCatN(view->text, sizeof(view->text), confirmation_text.text[10]);
                         else
-                            x1_eMessageCpy(view->text, confirmation_text.text[1]);
+                            x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[1]);
                     } else {
                         int card_slot = x1_FileWork->selected_slot;
 
                         if (x1_FileObjectDataSystem->state[card_slot] == FILE_SLOT_NEW) {
-                            x1_eMessageCpy(view->text, confirmation_text.text[0]);
-                            x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                            x1_eMessageCat(x1_periodText);
+                            x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[0]);
+                            x1_eMessageCatN(view->text, sizeof(view->text),
+                                            x1_FileSlotNameGet(x1_FileWork->card_number));
+                            x1_eMessageCatN(view->text, sizeof(view->text), x1_periodText);
                         } else {
-                            x1_eMessageCpy(view->text, confirmation_text.text[1]);
+                            x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[1]);
                         }
                     }
                 } else {
                     if (x1_FileWork->use_hdd) {
-                        x1_eMessageCpy(view->text, slot_text.text[2]);
-                        x1_eMessageCat(x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                        x1_eMessageCat(x1_periodText);
+                        x1_eMessageCpyN(view->text, sizeof(view->text), slot_text.text[2]);
+                        x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                        x1_eMessageCatN(view->text, sizeof(view->text), x1_periodText);
                     } else {
-                        x1_eMessageCpy(view->text, slot_text.text[0]);
-                        x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                        x1_eMessageCat(x1_periodText);
+                        x1_eMessageCpyN(view->text, sizeof(view->text), slot_text.text[0]);
+                        x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                        x1_eMessageCatN(view->text, sizeof(view->text), x1_periodText);
                     }
                 }
             }
@@ -1570,18 +1578,18 @@ static void MenuFileInfo(TskObject *task, void *data) {
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
                 if (x1_FileWork->use_hdd) {
                     if (x1_FileWork->text_index == FILE_MODE_SAVE)
-                        x1_eMessageCpy(view->text, confirmation_text.text[4]);
+                        x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[4]);
                     else
-                        x1_eMessageCpy(view->text, confirmation_text.text[5]);
-                    x1_eMessageCat(x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                    x1_eMessageCat(confirmation_text.text[6]);
+                        x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[5]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                    x1_eMessageCatN(view->text, sizeof(view->text), confirmation_text.text[6]);
                 } else {
                     if (x1_FileWork->text_index == FILE_MODE_SAVE)
-                        x1_eMessageCpy(view->text, confirmation_text.text[7]);
+                        x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[7]);
                     else
-                        x1_eMessageCpy(view->text, confirmation_text.text[8]);
-                    x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                    x1_eMessageCat(confirmation_text.text[9]);
+                        x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[8]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                    x1_eMessageCatN(view->text, sizeof(view->text), confirmation_text.text[9]);
                 }
             }
             target_y = 336;
@@ -1589,70 +1597,70 @@ static void MenuFileInfo(TskObject *task, void *data) {
             break;
         case FILE_STATE_FORMAT:
             if ((x1_FileWork->input_flags & FILE_INPUT_ENTER) && !x1_FileWork->use_hdd) {
-                x1_eMessageCpy(view->text, confirmation_text.text[2]);
-                x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                x1_eMessageCat(confirmation_text.text[11]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[2]);
+                x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                x1_eMessageCatN(view->text, sizeof(view->text), confirmation_text.text[11]);
             }
             target_y = 336;
             target_height = 78;
             break;
         case FILE_STATE_SAVE_DONE:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, confirmation_text.text[3]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), confirmation_text.text[3]);
             break;
         case FILE_STATE_LOAD_DONE:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, slot_text.text[1]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), slot_text.text[1]);
             break;
         case FILE_STATE_CARD_UNFORMATTED:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
                 if (x1_FileWork->use_hdd) {
-                    x1_eMessageCpy(view->text, card_text.text[4]);
-                    x1_eMessageCat(x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                    x1_eMessageCat(card_text.text[6]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), card_text.text[4]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                    x1_eMessageCatN(view->text, sizeof(view->text), card_text.text[6]);
                 } else {
-                    x1_eMessageCpy(view->text, card_text.text[0]);
-                    x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                    x1_eMessageCat(card_text.text[5]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), card_text.text[0]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                    x1_eMessageCatN(view->text, sizeof(view->text), card_text.text[5]);
                 }
             }
             break;
         case FILE_STATE_FORMAT_CONFIRM:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
-                x1_eMessageCpy(view->text, card_text.text[1]);
-                x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                x1_eMessageCat(x1_periodText);
+                x1_eMessageCpyN(view->text, sizeof(view->text), card_text.text[1]);
+                x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                x1_eMessageCatN(view->text, sizeof(view->text), x1_periodText);
             }
             break;
         case FILE_STATE_FORMAT_DONE:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, card_text.text[2]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), card_text.text[2]);
             break;
         case FILE_STATE_FORMAT_FAILED:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, card_text.text[3]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), card_text.text[3]);
             break;
         case FILE_STATE_ERROR_REQUEST_FAILED:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, request_text.text[x1_FileWork->text_index]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), request_text.text[x1_FileWork->text_index]);
             break;
         case FILE_STATE_ERROR_NO_CARD:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
-                x1_eMessageCpy(view->text, request_text.text[4]);
-                x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                x1_eMessageCat(x1_periodEndText);
+                x1_eMessageCpyN(view->text, sizeof(view->text), request_text.text[4]);
+                x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                x1_eMessageCatN(view->text, sizeof(view->text), x1_periodEndText);
             }
             break;
         case FILE_STATE_ERROR_CANNOT_ACCESS:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
                 if (x1_FileWork->use_hdd) {
-                    x1_eMessageCpy(view->text, request_text.text[6]);
-                    x1_eMessageCat(x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                    x1_eMessageCat(request_text.text[8]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), request_text.text[6]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                    x1_eMessageCatN(view->text, sizeof(view->text), request_text.text[8]);
                 } else {
-                    x1_eMessageCpy(view->text, request_text.text[5]);
-                    x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                    x1_eMessageCat(request_text.text[7]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), request_text.text[5]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                    x1_eMessageCatN(view->text, sizeof(view->text), request_text.text[7]);
                 }
             }
             break;
@@ -1660,42 +1668,41 @@ static void MenuFileInfo(TskObject *task, void *data) {
         case FILE_STATE_ERROR_HDD_TOO_MANY_FOLDERS:
         case FILE_STATE_ERROR_HDD_NO_SPACE:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, progress_text.text[x1_FileWork->state - FILE_STATE_ERROR_HDD_TOO_MANY_SAVES]);
+                x1_eMessageCpyN(view->text, sizeof(view->text),
+                                progress_text.text[x1_FileWork->state - FILE_STATE_ERROR_HDD_TOO_MANY_SAVES]);
             target_y = 336;
             target_height = 78;
             break;
         case 151:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
                 if (x1_FileWork->use_hdd) {
-                    x1_eMessageCpy(view->text, x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                    x1_eMessageCat(request_text.text[6]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                    x1_eMessageCatN(view->text, sizeof(view->text), request_text.text[6]);
                 } else {
-                    char *card_message = view->text;
-
-                    x1_eMessageCpy(card_message, x1_FileSlotNameGet(x1_FileWork->card_number));
-                    x1_eMessageCat(request_text.text[5]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                    x1_eMessageCatN(view->text, sizeof(view->text), request_text.text[5]);
                 }
             }
             break;
         case FILE_STATE_CANCEL_CONFIRM:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, request_text.text[x1_FileWork->text_index + 2]);
+                x1_eMessageCpyN(view->text, sizeof(view->text), request_text.text[x1_FileWork->text_index + 2]);
             break;
         case FILE_STATE_INSERT_CARD:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER)
-                x1_eMessageCpy(view->text, status_text);
+                x1_eMessageCpyN(view->text, sizeof(view->text), status_text);
             target_y = 336;
             target_height = 78;
             break;
         case FILE_STATE_NO_CARD_SPACE:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
                 if (x1_FileWork->use_hdd) {
-                    x1_eMessageCpy(view->text, x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                    x1_eMessageCat(format_text.text[1]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                    x1_eMessageCatN(view->text, sizeof(view->text), format_text.text[1]);
                 } else {
-                    x1_eMessageCpy(view->text, format_text.text[0]);
-                    x1_eMessageCat(x1_FileSlotNameGet(x1_FileWork->card_number));
-                    x1_eMessageCat(format_text.text[2]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), format_text.text[0]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(x1_FileWork->card_number));
+                    x1_eMessageCatN(view->text, sizeof(view->text), format_text.text[2]);
                 }
             }
             if (x1_FileWork->use_hdd) {
@@ -1709,11 +1716,11 @@ static void MenuFileInfo(TskObject *task, void *data) {
         case FILE_STATE_NO_SAVE_DATA:
             if (x1_FileWork->input_flags & FILE_INPUT_ENTER) {
                 if (x1_FileWork->use_hdd) {
-                    x1_eMessageCpy(view->text, finish_text.text[1]);
-                    x1_eMessageCat(x1_FileSlotNameGet(FILE_DEVICE_HDD));
-                    x1_eMessageCat(x1_periodEndText);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), finish_text.text[1]);
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_FileSlotNameGet(FILE_DEVICE_HDD));
+                    x1_eMessageCatN(view->text, sizeof(view->text), x1_periodEndText);
                 } else {
-                    x1_eMessageCpy(view->text, finish_text.text[0]);
+                    x1_eMessageCpyN(view->text, sizeof(view->text), finish_text.text[0]);
                 }
             }
             break;

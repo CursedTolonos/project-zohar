@@ -65,7 +65,7 @@ enum MenuTecState {
 #define MENU_TEC_UPGRADE_ROWS 3
 #define MENU_TEC_ROSTER_MAX 8
 #define MENU_TEC_ATTACKER_COUNT 3
-#define MENU_TEC_INFO_MESSAGE_SIZE 0x80
+#define MENU_TEC_INFO_MESSAGE_SIZE 0x100
 
 /* MenuWork.inputDelay values (frames) set when a state changes. */
 #define MENU_TEC_DELAY_SHORT 8
@@ -743,36 +743,39 @@ void x1_MenuTecInfoMain(void) {
         /* Pick the help line for the current menu state. */
         switch (x1_StepDrawRun ? -1 : x1_MenuWork.menu_state[3]) {
         case MENU_TEC_STATE_CHARACTER:
-            x1_eMessageCpy(work->message, characterHelp[0]);
+            x1_eMessageCpyN(work->message, sizeof(work->message), characterHelp[0]);
             if (work->showCharacterHelp && x1_MenuWork.characterHelp != 0) {
-                x1_eMessageCpy(work->message, x1_MenuCharNameGet(x1_MenuWork.characterNo));
-                x1_eMessageCat(characterHelp[1]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), x1_MenuCharNameGet(x1_MenuWork.characterNo));
+                x1_eMessageCatN(work->message, sizeof(work->message), characterHelp[1]);
             }
             break;
-        case MENU_TEC_STATE_MENU: x1_eMessageCpy(work->message, menuHelp[x1_MenuWork.listCursor]); break;
+        case MENU_TEC_STATE_MENU:
+            x1_eMessageCpyN(work->message, sizeof(work->message), menuHelp[x1_MenuWork.listCursor]);
+            break;
         case MENU_TEC_STATE_SET_SLOT:
             if (x1_MenuWork.mode < 2)
-                x1_eMessageCpy(work->message, listHelp[0]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), listHelp[0]);
             else
-                x1_eMessageCpy(work->message, listHelp[1]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), listHelp[1]);
             break;
         case MENU_TEC_STATE_SET_LIST:
             if (x1_MenuWork.selectedTechnique >= 0) {
                 if (work->showActionHelp == 0) {
-                    x1_eMessageCpy(work->message, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->auxiliary);
+                    x1_eMessageCpyN(work->message, sizeof(work->message),
+                                    x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->auxiliary);
                     if (x1_MenuWork.mode < 2) {
                         if (x1_MenuWork.resetFlags & MENU_TEC_FLAG_SPEED_CONFLICT) {
                             if (x1_MenuWork.resetFlags & MENU_TEC_FLAG_TARGET_CONFLICT)
-                                x1_eMessageCpy(work->message, equipmentHelp[1]);
+                                x1_eMessageCpyN(work->message, sizeof(work->message), equipmentHelp[1]);
                             else
-                                x1_eMessageCpy(work->message, equipmentHelp[0]);
+                                x1_eMessageCpyN(work->message, sizeof(work->message), equipmentHelp[0]);
                             work->showActionHelp = 1;
                         } else if (x1_MenuWork.resetFlags & MENU_TEC_FLAG_TARGET_CONFLICT) {
-                            x1_eMessageCpy(work->message, equipmentHelp[2]);
+                            x1_eMessageCpyN(work->message, sizeof(work->message), equipmentHelp[2]);
                             work->showActionHelp = 1;
                         }
                     } else if (x1_MenuWork.resetFlags & MENU_TEC_FLAG_TARGET_CONFLICT) {
-                        x1_eMessageCpy(work->message, equipmentHelp[2]);
+                        x1_eMessageCpyN(work->message, sizeof(work->message), equipmentHelp[2]);
                         work->showActionHelp = 1;
                     }
                 } else if (x1_PadData.mappedRepeat & 0xfffd) {
@@ -785,23 +788,24 @@ void x1_MenuTecInfoMain(void) {
                 if (work->showActionHelp == 0) {
                     if (x1_PadData.half_2a & PAD_CIRCLE) {
                         if (x1_MenuTecCharTLevUpCheck() || x1_MenuTecCharSpeedUpCheck() || x1_MenuTecCharWaitUpCheck()) {
-                            x1_eMessageCpy(work->message,
-                                        x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->auxiliary);
+                            x1_eMessageCpyN(work->message, sizeof(work->message),
+                                            x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->auxiliary);
                         } else {
                             if (x1_MenuTecTLevLimitCheck(x1_MenuWork.characterNo, x1_MenuWork.point) ||
                                 x1_MenuTecSpeedLimitCheck(x1_MenuWork.characterNo, x1_MenuWork.point) ||
                                 x1_MenuTecWaitLimitCheck(x1_MenuWork.characterNo, x1_MenuWork.point)) {
-                                x1_eMessageCpy(work->message, limitHelp[4]);
+                                x1_eMessageCpyN(work->message, sizeof(work->message), limitHelp[4]);
                                 work->showActionHelp = 1;
                             } else {
-                                x1_eMessageCpy(work->message,
-                                            x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->name);
-                                x1_eMessageCat(limitHelp[5]);
+                                x1_eMessageCpyN(work->message, sizeof(work->message),
+                                                x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->name);
+                                x1_eMessageCatN(work->message, sizeof(work->message), limitHelp[5]);
                                 work->showActionHelp = 1;
                             }
                         }
                     } else {
-                        x1_eMessageCpy(work->message, x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->auxiliary);
+                        x1_eMessageCpyN(work->message, sizeof(work->message),
+                                        x1_MenuTextGet(x1_MenuSortGet(0, x1_MenuWork.selectedTechnique))->auxiliary);
                     }
                 } else if (x1_PadData.mappedRepeat & 0xfffd) {
                     work->showActionHelp = 0;
@@ -813,40 +817,40 @@ void x1_MenuTecInfoMain(void) {
             case 0:
                 if (x1_MenuTecTLevLimitCheck(x1_MenuWork.characterNo, x1_MenuWork.point)) {
                     if (x1_MenuTecCharTLevUpCheck()) {
-                        x1_eMessageCpy(work->message, limitHelp[0]);
-                        x1_eMessageCat(limitHelp[1]);
+                        x1_eMessageCpyN(work->message, sizeof(work->message), limitHelp[0]);
+                        x1_eMessageCatN(work->message, sizeof(work->message), limitHelp[1]);
                     } else {
-                        x1_eMessageCpy(work->message, limitHelp[4]);
+                        x1_eMessageCpyN(work->message, sizeof(work->message), limitHelp[4]);
                     }
                 } else {
-                    x1_eMessageCpy(work->message, upgradeHelp[0]);
-                    x1_eMessageCat(limitHelp[5]);
+                    x1_eMessageCpyN(work->message, sizeof(work->message), upgradeHelp[0]);
+                    x1_eMessageCatN(work->message, sizeof(work->message), limitHelp[5]);
                 }
                 break;
             case 1:
                 if (x1_MenuTecSpeedLimitCheck(x1_MenuWork.characterNo, x1_MenuWork.point)) {
                     if (x1_MenuTecCharSpeedUpCheck()) {
-                        x1_eMessageCpy(work->message, limitHelp[0]);
-                        x1_eMessageCat(limitHelp[2]);
+                        x1_eMessageCpyN(work->message, sizeof(work->message), limitHelp[0]);
+                        x1_eMessageCatN(work->message, sizeof(work->message), limitHelp[2]);
                     } else {
-                        x1_eMessageCpy(work->message, limitHelp[4]);
+                        x1_eMessageCpyN(work->message, sizeof(work->message), limitHelp[4]);
                     }
                 } else {
-                    x1_eMessageCpy(work->message, upgradeHelp[1]);
-                    x1_eMessageCat(limitHelp[5]);
+                    x1_eMessageCpyN(work->message, sizeof(work->message), upgradeHelp[1]);
+                    x1_eMessageCatN(work->message, sizeof(work->message), limitHelp[5]);
                 }
                 break;
             case 2:
                 if (x1_MenuTecWaitLimitCheck(x1_MenuWork.characterNo, x1_MenuWork.point)) {
                     if (x1_MenuTecCharWaitUpCheck()) {
-                        x1_eMessageCpy(work->message, limitHelp[0]);
-                        x1_eMessageCat(limitHelp[3]);
+                        x1_eMessageCpyN(work->message, sizeof(work->message), limitHelp[0]);
+                        x1_eMessageCatN(work->message, sizeof(work->message), limitHelp[3]);
                     } else {
-                        x1_eMessageCpy(work->message, limitHelp[4]);
+                        x1_eMessageCpyN(work->message, sizeof(work->message), limitHelp[4]);
                     }
                 } else {
-                    x1_eMessageCpy(work->message, upgradeHelp[2]);
-                    x1_eMessageCat(limitHelp[5]);
+                    x1_eMessageCpyN(work->message, sizeof(work->message), upgradeHelp[2]);
+                    x1_eMessageCatN(work->message, sizeof(work->message), limitHelp[5]);
                 }
                 break;
             }
@@ -859,24 +863,24 @@ void x1_MenuTecInfoMain(void) {
                 long long level;
                 int selected = 1;
                 improved = x1_MenuWork.menu_state[3] == MENU_TEC_STATE_UPGRADE_CONFIRM ? selected : 0;
-                x1_eMessageCpy(work->message, upgradeHelp[x1_MenuWork.rowCursor]);
-                x1_eMessageCat(pointHelp[1]);
+                x1_eMessageCpyN(work->message, sizeof(work->message), upgradeHelp[x1_MenuWork.rowCursor]);
+                x1_eMessageCatN(work->message, sizeof(work->message), pointHelp[1]);
                 switch (x1_MenuWork.rowCursor) {
                 case 0:
                     level = (long long)improved + x1_MenuTecSaveDataGet(x1_MenuWork.characterNo)->level[x1_MenuWork.point];
-                    x1_eMessageCat(x1_MenuNumberTextGet(level, -1, 0));
+                    x1_eMessageCatN(work->message, sizeof(work->message), x1_MenuNumberTextGet(level, -1, 0));
                     break;
-                case 1: x1_eMessageCat(pointHelp[2]); break;
+                case 1: x1_eMessageCatN(work->message, sizeof(work->message), pointHelp[2]); break;
                 case 2:
                     wait = x1_MenuTecSaveDataGet(x1_MenuWork.characterNo)->wait[x1_MenuWork.point];
-                    x1_eMessageCat(waitHelp[10]);
-                    x1_eMessageCat(waitHelp[wait - improved]);
+                    x1_eMessageCatN(work->message, sizeof(work->message), waitHelp[10]);
+                    x1_eMessageCatN(work->message, sizeof(work->message), waitHelp[wait - improved]);
                     break;
                 }
                 if (x1_MenuWork.menu_state[3] == MENU_TEC_STATE_UPGRADE_CONFIRM)
-                    x1_eMessageCat(x1_infoPeriodText);
+                    x1_eMessageCatN(work->message, sizeof(work->message), x1_infoPeriodText);
                 else
-                    x1_eMessageCat(x1_infoSentenceEndText);
+                    x1_eMessageCatN(work->message, sizeof(work->message), x1_infoSentenceEndText);
             }
             break;
         default: targetY = 512; break;

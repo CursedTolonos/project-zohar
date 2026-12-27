@@ -100,7 +100,7 @@ void x1_InitRgRobotSpec(RgRobotSpec *pSpec) {
     pSpec->bodyAttackDamage = 10.0f;
     pSpec->jetEffect[0] = 0;
     pSpec->dashEffect[0] = 0;
-    __builtin_strcpy(pSpec->sude, x1_text(X1_TEXT_OV12_RG_ROBOT_SPEC_UNARMED));
+    snprintf(pSpec->sude, sizeof(pSpec->sude), "%s", x1_text(X1_TEXT_OV12_RG_ROBOT_SPEC_UNARMED));
 }
 
 static void _ResetAnaAutoHoming(void) {

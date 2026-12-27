@@ -320,7 +320,7 @@ typedef struct MenuSkillInfoWork {
     WindowDX window; /* +0x008 */
     unsigned char unmodeled_19c[4];
     MenuTopInfoPanel info; /* +0x1A0: the help text panel MenuInfoWindow draws */
-    char message[128];
+    char message[256];
 } MenuSkillInfoWork;
 
 extern SkillPasWork *x1_MenuSkillPas;

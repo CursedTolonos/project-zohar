@@ -168,7 +168,7 @@ static void _DispWepDisp(WepDisp *pWepDisp, XrgPaint2D *paint, RgFont *bulletFon
     x1_frame_anchor_set(index == 0 ? ZR_ANCHOR_LEFT : ZR_ANCHOR_RIGHT);
     if (pWepDisp->weapon != 0) {
         x1_RgGaugeDraw(pWepDisp->gauge, paint);
-        x1_RgDispWpnDat_CreateRestNumStr(pWepDisp->weapon, restNumber);
+        x1_RgDispWpnDat_CreateRestNumStr(pWepDisp->weapon, restNumber, sizeof(restNumber));
         x1_RgFontStr(paint, bulletFont, restNumber, s_anTextPos[index][0], s_anTextPos[index][1], s_abOrder[index]);
         if (weaponFont != 0) {
             essence = x1_RgWeaponGetEss(pWepDisp->weapon);
@@ -340,7 +340,7 @@ void x1_RgDispWpn1PDisp(RgDispWpn1P *pDisp) {
         x1_RgGaugeDraw(pDisp->gauge, paint);
         /* The text draws a random offset: it is made once per logic frame, not once per picture. */
         if (x1_RgShownTick || !pDisp->speedKnown || pDisp->speedRobot != pDisp->robot) {
-            x1_RgDispWpnDat_CreateSpeedStr(pDisp->robot, pDisp->speedStr);
+            x1_RgDispWpnDat_CreateSpeedStr(pDisp->robot, pDisp->speedStr, sizeof(pDisp->speedStr));
             pDisp->speedRobot = pDisp->robot;
             pDisp->speedKnown = 1;
         }

@@ -30,8 +30,8 @@
 
 /* Captions of the mail title bar (Mail, Folder, Read, Reply, History). */
 #define UMN_MAIL_CAPTIONS 5
-/* Bytes of the info line's text buffer. */
-#define UMN_MAIL_INFO_TEXT_SIZE 0x100
+/* Bytes of the info line's text buffer (enlarged from 0x100 for translated headers). */
+#define UMN_MAIL_INFO_TEXT_SIZE 0x200
 /* Mails 0..80 are the roots the history tree is searched from. */
 #define UMN_MAIL_HISTORY_ROOTS 81
 /* Reply id that marks an unused reply slot in UmnWork.reply_ids. */
@@ -550,39 +550,41 @@ void x1_tskUmnMailInfo(UmnObjectTask *task, void *argument) {
                     }
                     box_header = x1_UmnMailHeaderGet(i);
                     if (box_header != 0) {
-                        x1_eMessageCpy(work->text_buffer, caption_a.text[4]);
-                        x1_eMessageCat(box_header->sender);
-                        x1_eMessageCat(x1_text(X1_TEXT_OV02_MAIL_SENTENCE_END_TEXT));
-                        x1_eMessageCat(caption_a.text[5]);
-                        x1_eMessageCat(box_header->subject);
-                        x1_eMessageCat(x1_text(X1_TEXT_OV02_MAIL_SENTENCE_END_TEXT));
+                        x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_a.text[4]);
+                        x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), box_header->sender);
+                        x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer),
+                                        x1_text(X1_TEXT_OV02_MAIL_SENTENCE_END_TEXT));
+                        x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), caption_a.text[5]);
+                        x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), box_header->subject);
+                        x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer),
+                                        x1_text(X1_TEXT_OV02_MAIL_SENTENCE_END_TEXT));
                     } else {
-                        x1_eMessageCpy(work->text_buffer, x1_mailEmptyText);
+                        x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), x1_mailEmptyText);
                     }
                 } else {
                     if ((box_data[0] & UMN_MAIL_FLAG_READ) != 0) {
-                        x1_eMessageCpy(work->text_buffer, caption_a.text[0]);
+                        x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_a.text[0]);
                     } else {
-                        x1_eMessageCpy(work->text_buffer, caption_a.text[1]);
+                        x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_a.text[1]);
                     }
                     if (x1_UmnWork.mail_has_data != 0) {
-                        x1_eMessageCat(caption_a.text[2]);
+                        x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), caption_a.text[2]);
                     } else {
-                        x1_eMessageCat(caption_a.text[3]);
+                        x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), caption_a.text[3]);
                     }
                 }
                 break;
             case UMN_MAIL_STEP_MENU_OPEN - UMN_STEP_OPEN:
             case UMN_MAIL_STEP_MENU - UMN_STEP_OPEN:
-                x1_eMessageCpy(work->text_buffer, caption_b.text[x1_UmnWork.x1_cursor]);
+                x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_b.text[x1_UmnWork.x1_cursor]);
                 break;
             case UMN_MAIL_STEP_REPLY_OPEN - UMN_STEP_OPEN:
             case UMN_MAIL_STEP_REPLY_SELECT - UMN_STEP_OPEN:
                 price_delta = x1_UmnWork.price_balance;
                 if (price_delta >= 0) {
                     header = x1_UmnMailHeaderGet(x1_UmnWork.entry);
-                    x1_eMessageCpy(work->text_buffer, caption_c.text[0]);
-                    x1_eMessageCat(header->subject);
+                    x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[0]);
+                    x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), header->subject);
                 } else {
                     int cost;
                     int magnitude;
@@ -590,23 +592,31 @@ void x1_tskUmnMailInfo(UmnObjectTask *task, void *argument) {
                     header = x1_UmnMailHeaderGet(x1_UmnWork.entry);
                     magnitude = -x1_UmnWork.price_balance;
                     cost = header->cost;
-                    x1_eMessageCpy(work->text_buffer, caption_c.text[4]);
-                    x1_eMessageCat(x1_MenuNumberTextGet(cost, 8, 1));
-                    x1_eMessageCat(caption_c.text[6]);
-                    x1_eMessageCat(x1_text(X1_TEXT_OV02_MAIL_NEWLINE_TEXT));
-                    x1_eMessageCat(caption_c.text[5]);
-                    x1_eMessageCat(x1_MenuNumberTextGet(magnitude, 8, 1));
-                    x1_eMessageCat(caption_c.text[6]);
+                    x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[4]);
+                    x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), x1_MenuNumberTextGet(cost, 8, 1));
+                    x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[6]);
+                    x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer),
+                                    x1_text(X1_TEXT_OV02_MAIL_NEWLINE_TEXT));
+                    x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[5]);
+                    x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer),
+                                    x1_MenuNumberTextGet(magnitude, 8, 1));
+                    x1_eMessageCatN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[6]);
                 }
                 break;
             case UMN_MAIL_STEP_REPLY_CONFIRM_OPEN - UMN_STEP_OPEN:
-            case UMN_MAIL_STEP_REPLY_CONFIRM - UMN_STEP_OPEN: x1_eMessageCpy(work->text_buffer, caption_c.text[1]); break;
+            case UMN_MAIL_STEP_REPLY_CONFIRM - UMN_STEP_OPEN:
+                x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[1]);
+                break;
             case UMN_MAIL_STEP_REPLY_SEND - UMN_STEP_OPEN:
-            case UMN_MAIL_STEP_REPLY_DONE - UMN_STEP_OPEN: x1_eMessageCpy(work->text_buffer, caption_c.text[2]); break;
+            case UMN_MAIL_STEP_REPLY_DONE - UMN_STEP_OPEN:
+                x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[2]);
+                break;
             case UMN_MAIL_STEP_ATTACH_OPEN - UMN_STEP_OPEN:
-            case UMN_MAIL_STEP_ATTACH_DONE - UMN_STEP_OPEN: x1_eMessageCpy(work->text_buffer, caption_c.text[3]); break;
+            case UMN_MAIL_STEP_ATTACH_DONE - UMN_STEP_OPEN:
+                x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), caption_c.text[3]);
+                break;
             default:
-                x1_eMessageCpy(work->text_buffer, x1_mailEmptyText);
+                x1_eMessageCpyN(work->text_buffer, sizeof(work->text_buffer), x1_mailEmptyText);
                 slide_target = 512;
                 break;
             }

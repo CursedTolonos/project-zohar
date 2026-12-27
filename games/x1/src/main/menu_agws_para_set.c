@@ -2,6 +2,7 @@
 #include "main/step_loop.h"
 #include "main/menu_pages_draw.h"
 #include "main/e_battle_win_open.h"
+#include "main/e_message.h"
 #include "main/menu_1.h"
 #include "main/window_tex_load.h"
 #include "shared.h"
@@ -308,7 +309,7 @@ static unsigned short AgwsNo[16];
 
 static WindowSPCursor *AgwsWinSP[4];
 
-static char mmsg_9[128];
+static char mmsg_9[256];
 
 const AgwsCameraPreset x1_cameraSetPreset = {{
     {0.5f, 2.8f, 4.5f, 1.0f},
@@ -590,8 +591,10 @@ static void agwsInfoDraw(void) {
         }
         /* Help text for each state. */
         switch (x1_MenuWork.agws.state) {
-        case AGWS_STATE_SELECT: x1_eMessageCpy(info->text, msg00_1_0036D988[0]); break;
-        case AGWS_STATE_COMMAND: x1_eMessageCpy(info->text, msg01_2_0036D990[x1_MenuWork.agws.reserveCursor]); break;
+        case AGWS_STATE_SELECT: x1_eMessageCpyN(info->text, sizeof(info->text), msg00_1_0036D988[0]); break;
+        case AGWS_STATE_COMMAND:
+            x1_eMessageCpyN(info->text, sizeof(info->text), msg01_2_0036D990[x1_MenuWork.agws.reserveCursor]);
+            break;
         case AGWS_STATE_EQUIP:
             if (x1_MenuWork.agws.weaponHand != 3) {
                 if (x1_MenuWork.agws.equipSlot == 0) {
@@ -599,29 +602,33 @@ static void agwsInfoDraw(void) {
                         const char **mountText = msg02_3_0036D9A0;
 
                         position = x1_OptMntToWpnPos(org->hand[x1_MenuWork.agws.weaponHand]);
-                        x1_eMessageCpy(info->text, mountText[position - 1]);
-                        x1_eMessageCat(msg03_4_0036D9B8[0]);
-                        x1_eMessageCat(
-                            x1_MenuTextGet((unsigned short)org->weaponId[x1_MenuWork.agws.weaponHand] + 0x30000)->auxiliary);
+                        x1_eMessageCpyN(info->text, sizeof(info->text), mountText[position - 1]);
+                        x1_eMessageCatN(info->text, sizeof(info->text), msg03_4_0036D9B8[0]);
+                        x1_eMessageCatN(
+                            info->text, sizeof(info->text),
+                            x1_MenuTextGet((unsigned short)org->weaponId[x1_MenuWork.agws.weaponHand] + 0x30000)
+                                ->auxiliary);
                     } else if (x1_MenuWork.agws.reserveCursor == 0) {
-                        x1_eMessageCpy(info->text, msg03_4_0036D9B8[1]);
+                        x1_eMessageCpyN(info->text, sizeof(info->text), msg03_4_0036D9B8[1]);
                     } else {
-                        x1_eMessageCpy(info->text, msg03_4_0036D9B8[2]);
+                        x1_eMessageCpyN(info->text, sizeof(info->text), msg03_4_0036D9B8[2]);
                     }
                 } else {
-                    x1_eMessageCpy(info->text, x1_MenuTextGet(org->ammoId[x1_MenuWork.agws.weaponHand] + 0x40000)->auxiliary);
+                    x1_eMessageCpyN(info->text, sizeof(info->text),
+                                    x1_MenuTextGet(org->ammoId[x1_MenuWork.agws.weaponHand] + 0x40000)->auxiliary);
                     if (x1_MenuWork.agws.reserveCursor == 1 && info->detail == 1)
-                        x1_eMessageCpy(info->text, msg03_4_0036D9B8[3]);
+                        x1_eMessageCpyN(info->text, sizeof(info->text), msg03_4_0036D9B8[3]);
                 }
             } else {
                 short accessoryId = org->accessoryId[x1_MenuWork.agws.equipSlot];
 
                 if (accessoryId != 0) {
-                    x1_eMessageCpy(info->text, x1_MenuTextGet((unsigned short)accessoryId + 0x50000)->auxiliary);
+                    x1_eMessageCpyN(info->text, sizeof(info->text),
+                                    x1_MenuTextGet((unsigned short)accessoryId + 0x50000)->auxiliary);
                 } else if (x1_MenuWork.agws.reserveCursor == 0) {
-                    x1_eMessageCpy(info->text, msg03_4_0036D9B8[4]);
+                    x1_eMessageCpyN(info->text, sizeof(info->text), msg03_4_0036D9B8[4]);
                 } else {
-                    x1_eMessageCpy(info->text, msg03_4_0036D9B8[2]);
+                    x1_eMessageCpyN(info->text, sizeof(info->text), msg03_4_0036D9B8[2]);
                 }
             }
             break;
@@ -631,76 +638,77 @@ static void agwsInfoDraw(void) {
             position = x1_OptMntToWpnPos(org->hand[x1_MenuWork.agws.weaponHand]) - 1;
             selectedPosition = x1_MenuWork.agws.weaponSlot[x1_MenuWork.agws.selectedIndex] - 1;
             if (position < 0) {
-                x1_eMessageCpy(info->text, msg04_5[3]);
+                x1_eMessageCpyN(info->text, sizeof(info->text), msg04_5[3]);
                 mountingMessage = msg02_3_0036D9A0[selectedPosition];
             } else if (position == selectedPosition) {
-                x1_eMessageCpy(info->text, msg04_5[1]);
-                x1_eMessageCat(msg02_3_0036D9A0[selectedPosition]);
-                x1_eMessageCat(x1_text(X1_TEXT_MAIN_COMMA_TEXT));
-                x1_eMessageCat(msg04_5[0]);
+                x1_eMessageCpyN(info->text, sizeof(info->text), msg04_5[1]);
+                x1_eMessageCatN(info->text, sizeof(info->text), msg02_3_0036D9A0[selectedPosition]);
+                x1_eMessageCatN(info->text, sizeof(info->text), x1_text(X1_TEXT_MAIN_COMMA_TEXT));
+                x1_eMessageCatN(info->text, sizeof(info->text), msg04_5[0]);
                 break;
             } else {
-                x1_eMessageCpy(info->text, msg04_5[1]);
-                x1_eMessageCat(msg02_3_0036D9A0[position]);
-                x1_eMessageCat(msg04_5[2]);
+                x1_eMessageCpyN(info->text, sizeof(info->text), msg04_5[1]);
+                x1_eMessageCatN(info->text, sizeof(info->text), msg02_3_0036D9A0[position]);
+                x1_eMessageCatN(info->text, sizeof(info->text), msg04_5[2]);
                 mountingMessage = msg02_3_0036D9A0[selectedPosition];
             }
-            x1_eMessageCat(mountingMessage);
-            x1_eMessageCat(x1_text(X1_TEXT_MAIN_MENU_AGWS_PARA_SET_PERIOD_TEXT));
+            x1_eMessageCatN(info->text, sizeof(info->text), mountingMessage);
+            x1_eMessageCatN(info->text, sizeof(info->text), x1_text(X1_TEXT_MAIN_MENU_AGWS_PARA_SET_PERIOD_TEXT));
             break;
         }
         case AGWS_STATE_WEAPON_LIST:
             selectedRow = x1_MenuWork.agws.selectedWeapon;
             if (selectedRow >= 0)
-                x1_eMessageCpy(info->text, x1_MenuTextGet(x1_MenuSortGet(0, selectedRow))->auxiliary);
+                x1_eMessageCpyN(info->text, sizeof(info->text), x1_MenuTextGet(x1_MenuSortGet(0, selectedRow))->auxiliary);
             else
-                x1_eMessageCpy(info->text, x1_infoClearText);
+                x1_eMessageCpyN(info->text, sizeof(info->text), x1_infoClearText);
             break;
         case AGWS_STATE_AMMO_LIST:
             selectedRow = x1_MenuWork.agws.selectedAmmo;
             if (selectedRow >= 0)
-                x1_eMessageCpy(info->text, x1_MenuTextGet(x1_MenuSortGet(0, selectedRow))->auxiliary);
+                x1_eMessageCpyN(info->text, sizeof(info->text), x1_MenuTextGet(x1_MenuSortGet(0, selectedRow))->auxiliary);
             else
-                x1_eMessageCpy(info->text, x1_infoClearText);
+                x1_eMessageCpyN(info->text, sizeof(info->text), x1_infoClearText);
             break;
         case 0x60: {
             if (x1_MenuWork.agws.weaponHand != 2) {
                 const char **categoryText = msg01_2_0036D990;
 
-                x1_eMessageCpy(info->text, categoryText[5]);
-                x1_eMessageCat(categoryText[x1_MenuWork.agws.weaponHand + 2]);
+                x1_eMessageCpyN(info->text, sizeof(info->text), categoryText[5]);
+                x1_eMessageCatN(info->text, sizeof(info->text), categoryText[x1_MenuWork.agws.weaponHand + 2]);
             } else {
-                x1_eMessageCpy(info->text, msg02_3_0036D9A0[0]);
+                x1_eMessageCpyN(info->text, sizeof(info->text), msg02_3_0036D9A0[0]);
             }
             break;
         }
         case AGWS_STATE_ACCESSORY_LIST:
             selectedRow = x1_MenuWork.agws.selectedAccessory;
             if (selectedRow >= 0)
-                x1_eMessageCpy(info->text, x1_MenuTextGet(x1_MenuSortGet(0, selectedRow))->auxiliary);
+                x1_eMessageCpyN(info->text, sizeof(info->text), x1_MenuTextGet(x1_MenuSortGet(0, selectedRow))->auxiliary);
             else
-                x1_eMessageCpy(info->text, x1_infoClearText);
+                x1_eMessageCpyN(info->text, sizeof(info->text), x1_infoClearText);
             break;
         case AGWS_STATE_PILOT_LIST:
             if (x1_MenuWork.agws.listSelect >= 0) {
                 row = &x1_MenuListGet(0)[x1_MenuWork.agws.listSelect];
                 if (row->flag == 1) {
-                    AgwsUnitOrg *selectedOrg = X1_OVERLAY_CALL(1, x1_dataUnitOrgGet)((short)x1_MenuSortAddrGet(0)[x1_MenuWork.agws.listSelect]);
+                    AgwsUnitOrg *selectedOrg = X1_OVERLAY_CALL(1, x1_dataUnitOrgGet)(
+                        (short)x1_MenuSortAddrGet(0)[x1_MenuWork.agws.listSelect]);
 
-                    x1_eMessageCpy(info->text, row->name);
-                    x1_eMessageCat(msg05_6[2]);
-                    x1_eMessageCat(x1_MenuCharNameGet(selectedOrg->agwsId));
-                    x1_eMessageCat(msg05_6[3]);
+                    x1_eMessageCpyN(info->text, sizeof(info->text), row->name);
+                    x1_eMessageCatN(info->text, sizeof(info->text), msg05_6[2]);
+                    x1_eMessageCatN(info->text, sizeof(info->text), x1_MenuCharNameGet(selectedOrg->agwsId));
+                    x1_eMessageCatN(info->text, sizeof(info->text), msg05_6[3]);
                 } else {
                     if (row->status == 0)
-                        x1_eMessageCpy(info->text, msg05_6[0]);
+                        x1_eMessageCpyN(info->text, sizeof(info->text), msg05_6[0]);
                     else
-                        x1_eMessageCpy(info->text, msg05_6[1]);
-                    x1_eMessageCat(row->name);
-                    x1_eMessageCat(msg05_6[4]);
+                        x1_eMessageCpyN(info->text, sizeof(info->text), msg05_6[1]);
+                    x1_eMessageCatN(info->text, sizeof(info->text), row->name);
+                    x1_eMessageCatN(info->text, sizeof(info->text), msg05_6[4]);
                 }
             } else {
-                x1_eMessageCpy(info->text, x1_infoClearText);
+                x1_eMessageCpyN(info->text, sizeof(info->text), x1_infoClearText);
             }
             break;
         default: targetY = 512; break;
@@ -817,10 +825,10 @@ void x1_AgwsSelectMain(void) {
             select->contents[0].x1_cursor = x1_MenuWork.agws.reserveCursor;
             break;
         case AGWS_STATE_WEAPON_MOUNT:
-            mmsg_9[0] = x1_emptyMessageText[0];
+            mmsg_9[0] = '\0';
             i = 0;
             while (x1_MenuWork.agws.weaponSlot[i] != 0) {
-                strcat(mmsg_9, msg_7_0036D9F8[x1_MenuWork.agws.weaponSlot[i] + 10]);
+                x1_eMessageCatN(mmsg_9, sizeof(mmsg_9), msg_7_0036D9F8[x1_MenuWork.agws.weaponSlot[i] + 10]);
                 if (++i >= 6)
                     break;
             }

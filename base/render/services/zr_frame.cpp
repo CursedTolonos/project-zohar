@@ -84,6 +84,8 @@ struct Cmd {
     bool world_effect = false;
     /* True when the draw's ZrState had alpha_fail == ZR_AFAIL_KEEP (no inverted companion draw). */
     bool alpha_fail_keep = false;
+    /* Optional smooth depth-plane feathering for screen defocus / blur at hi-res (ZR_DEPTH_FEATHER_). */
+    uint8_t depth_feather = ZR_DEPTH_FEATHER_OFF;
     /* Capture, PageBegin, Glow, Copies and Downsample: the slot (Downsample's source is from_slot). */
     int slot = 0;
     int from_slot = 0;
@@ -259,6 +261,8 @@ struct ZrFrame {
     int space_width = ZR_GAME_WIDTH, extend = 0, edge = 0;
     /* The anchor of states that name none (zr_frame_set_anchor). */
     int anchor = ZR_ANCHOR_CENTRE;
+    /* Optional smooth depth-plane feathering for 2D defocus / blur draws (zr_frame_set_depth_feather). */
+    uint8_t depth_feather = ZR_DEPTH_FEATHER_OFF;
     /* The state as the caller gave it: the frame's state has its scissor placed. */
     ZrState given_state;
     bool given_valid = false;
@@ -1168,6 +1172,8 @@ int emit(ZrFrame *f, int topology, uint32_t first, uint32_t count, bool indexed,
             variant.params.vertex_alpha_known = 1;
             variant.params.vertex_alpha_high = static_cast<uint8_t>(std::clamp(card_high, 0, 255));
         }
+        const uint8_t draw_depth_feather =
+            f->emit_scene ? static_cast<uint8_t>(ZR_DEPTH_FEATHER_OFF) : f->depth_feather;
         /* A draw that continues the previous one with the same state extends it, unless the
          * debug views keep the frame and the draws come from different items, or only one of the
          * two carries positions of the frame before. */
@@ -1176,6 +1182,7 @@ int emit(ZrFrame *f, int topology, uint32_t first, uint32_t count, bool indexed,
             if (last.type == CmdType::Draw && last.indexed == indexed && last.card == card && last.layer == f->layer &&
                 last.page == f->page_open && last.scene == f->emit_scene && last.anchor == draw_anchor &&
                 last.world_effect == f->emit_world_effect && last.alpha_fail_keep == alpha_fail_keep &&
+                last.depth_feather == draw_depth_feather &&
                 (f->views_level != zr_views::kFrame ||
                  ((!f->emit_scene || last.item == f->scene_item) && last.tag == f->tag)) &&
                 last.surface == f->emit_surface && last.surface_outputs == f->surface_outputs &&
@@ -1210,6 +1217,7 @@ int emit(ZrFrame *f, int topology, uint32_t first, uint32_t count, bool indexed,
         cmd.anchor = draw_anchor;
         cmd.world_effect = f->emit_world_effect;
         cmd.alpha_fail_keep = alpha_fail_keep;
+        cmd.depth_feather = draw_depth_feather;
         cmd.surface = f->emit_surface;
         cmd.surface_outputs = f->emit_scene && f->surface_outputs;
         if (f->emit_scene) {
@@ -3125,23 +3133,85 @@ void ZrContext::execute(ZrFrame *frame) {
              * Additive/subtractive effects (thruster glows, light halos, magic circles, sparks)
              * are excluded: they sit flush against emitter surfaces and have no opaque seam, so
              * depth-fading would erase them. */
-            const bool want_soft =
+            const bool want_soft_particle =
                 soft_view_ok && pass_color == target && pass_depth == depth && !aux_failed && !page_color &&
                 pass_deferred_outputs == 0 && (scene_point == SIZE_MAX || command > scene_point) &&
-                cmd.layer == ZR_LAYER_EFFECTS && !cmd.scene &&
-                (cmd.anchor == ZR_ANCHOR_PICTURE || cmd.world_effect) && desc.has_depth && !desc.depth_write &&
-                desc.depth_test != ZR_DEPTH_ALWAYS && desc.mask_write == ZR_MASK_WRITE_KEEP && desc.blend_enable &&
+                cmd.layer == ZR_LAYER_EFFECTS && !cmd.scene && (cmd.anchor == ZR_ANCHOR_PICTURE || cmd.world_effect) &&
+                desc.has_depth && !desc.depth_write && desc.depth_test != ZR_DEPTH_ALWAYS &&
+                desc.mask_write == ZR_MASK_WRITE_KEEP && desc.blend_enable &&
                 (desc.color_mask & ZR_COLOR_MASK_RGB) != 0 && !params.integer_color && !desc.lighting &&
-                !desc.occlude && params.premultiply == ZR_PREMULTIPLY_NONE &&
-                desc.blend_a == ZR_SEL_CS && desc.blend_b == ZR_SEL_CD && desc.blend_c == ZR_SEL_AS &&
-                desc.blend_d == ZR_SEL_CD;
+                !desc.occlude && params.premultiply == ZR_PREMULTIPLY_NONE && desc.blend_a == ZR_SEL_CS &&
+                desc.blend_b == ZR_SEL_CD && desc.blend_c == ZR_SEL_AS && desc.blend_d == ZR_SEL_CD;
+            /* Smooth depth-plane feathering for depth-tested screen defocus / blur at raised internal
+             * resolution (zr_frame_soft_copies > 1): eliminates hard PS2 depth-cutoff seams across
+             * hallway walls, floors, and ceilings while keeping 1x / 480p bit-identical. */
+            const bool feather_base = cmd.depth_feather != ZR_DEPTH_FEATHER_OFF && zr_frame_soft_copies(frame) > 1 &&
+                                      soft_view_ok && pass_depth == depth && !aux_failed && !page_is_native &&
+                                      pass_deferred_outputs == 0 && !cmd.scene && desc.has_depth && !desc.depth_write &&
+                                      desc.mask_write == ZR_MASK_WRITE_KEEP && desc.output_write == 0 &&
+                                      !desc.lighting && !desc.occlude && !desc.second;
+            bool want_feather = false;
+            uint8_t feather_param = 0;
+            if (feather_base) {
+                const uint8_t fmode = cmd.depth_feather;
+                if (fmode == ZR_DEPTH_FEATHER_FAR_MASK) {
+                    if (!desc.blend_enable && desc.color_mask == ZR_COLOR_MASK_ALPHA &&
+                        params.alpha_test == ZR_ATEST_ALWAYS && !params.alpha_test_invert &&
+                        (desc.depth_test == ZR_DEPTH_GREATER || desc.depth_test == ZR_DEPTH_GEQUAL)) {
+                        want_feather = true;
+                        feather_param = ZR_DEPTH_FEATHER_FAR_MASK;
+                    }
+                } else if ((fmode == ZR_DEPTH_FEATHER_FAR &&
+                            (desc.depth_test == ZR_DEPTH_GREATER || desc.depth_test == ZR_DEPTH_GEQUAL)) ||
+                           (fmode == ZR_DEPTH_FEATHER_NEAR &&
+                            (desc.mask_test == ZR_MASK_TEST_CLEAR || desc.depth_test == ZR_DEPTH_GREATER ||
+                             desc.depth_test == ZR_DEPTH_GEQUAL))) {
+                    if ((desc.color_mask & ZR_COLOR_MASK_RGB) != 0) {
+                        if (!desc.blend_enable) {
+                            desc.blend_enable = 1;
+                            desc.blend_a = ZR_SEL_CS;
+                            desc.blend_b = ZR_SEL_CD;
+                            desc.blend_c = ZR_SEL_AS;
+                            desc.blend_d = ZR_SEL_CD;
+                            desc.color_mask &= static_cast<uint8_t>(~ZR_COLOR_MASK_ALPHA);
+                            want_feather = true;
+                            feather_param = static_cast<uint8_t>(fmode | (2u << 2));
+                        } else if (desc.blend_a == ZR_SEL_CS && desc.blend_b == ZR_SEL_CD &&
+                                   desc.blend_d == ZR_SEL_CD && params.premultiply == ZR_PREMULTIPLY_NONE) {
+                            if (desc.blend_c == ZR_SEL_FIX && params.fix <= 128) {
+                                desc.blend_c = ZR_SEL_AS;
+                                desc.color_mask &= static_cast<uint8_t>(~ZR_COLOR_MASK_ALPHA);
+                                want_feather = true;
+                                feather_param = static_cast<uint8_t>(fmode | (1u << 2));
+                            } else if (desc.blend_c == ZR_SEL_AS) {
+                                desc.color_mask &= static_cast<uint8_t>(~ZR_COLOR_MASK_ALPHA);
+                                want_feather = true;
+                                feather_param = fmode;
+                            }
+                        } else if (params.premultiply == ZR_PREMULTIPLY_FIX ||
+                                   params.premultiply == ZR_PREMULTIPLY_ALPHA) {
+                            desc.color_mask &= static_cast<uint8_t>(~ZR_COLOR_MASK_ALPHA);
+                            want_feather = true;
+                            feather_param = fmode;
+                        }
+                        if (want_feather && fmode == ZR_DEPTH_FEATHER_NEAR) {
+                            desc.mask_test = ZR_MASK_TEST_OFF;
+                            desc.depth_test = ZR_DEPTH_ALWAYS;
+                        }
+                    }
+                }
+            }
+            const bool want_soft = want_soft_particle || want_feather;
             if (want_soft && !pass_depth_ro)
                 reopen_pass(true);
-            else if (pass_depth_ro &&
-                     (desc.depth_write || desc.mask_write != ZR_MASK_WRITE_KEEP || cmd.layer != ZR_LAYER_EFFECTS))
+            else if (pass_depth_ro && (desc.depth_write || desc.mask_write != ZR_MASK_WRITE_KEEP ||
+                                       (!want_soft && cmd.layer != ZR_LAYER_EFFECTS)))
                 reopen_pass(false);
-            if (want_soft)
+            if (want_soft) {
                 desc.soft_particle = 1;
+                if (want_feather)
+                    params.depth_feather = feather_param;
+            }
             if (!last_known || !same_bytes(last_desc, desc)) {
                 last_pipeline = zr_gpu_pipeline_get(gpu, &desc);
                 last_desc = desc;
@@ -3168,6 +3238,7 @@ void ZrContext::execute(ZrFrame *frame) {
                 r.params.hdr = 0;
                 r.params.pbr = 0;
                 r.params.alpha_aa = 0;
+                r.params.depth_feather = 0;
                 r.texture = texture;
                 r.texture_kind = cmd.texture.kind;
                 r.capture_slot = cmd.texture.kind == ZR_TEXTURE_CAPTURE ? static_cast<int8_t>(cmd.texture.slot) : -1;
@@ -4917,6 +4988,14 @@ void zr_frame_set_anchor(ZrFrame *f, int anchor) {
     f->anchor = anchor;
     /* The scissor of the state set last was placed for the anchor before. */
     f->given_valid = false;
+}
+
+void zr_frame_set_depth_feather(ZrFrame *f, int mode) {
+    if (!f)
+        return;
+    f->depth_feather = (mode >= ZR_DEPTH_FEATHER_OFF && mode <= ZR_DEPTH_FEATHER_FAR_MASK)
+                           ? static_cast<uint8_t>(mode)
+                           : static_cast<uint8_t>(ZR_DEPTH_FEATHER_OFF);
 }
 
 void zr_2d_sprite(ZrFrame *f, const Zr2dVertex corners[2]) {

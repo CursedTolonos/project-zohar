@@ -395,9 +395,10 @@ void test_cinema_resize(ZrGpuDevice *dev) {
         ZrGpuPipeline *pipe = zr_gpu_pipeline_get(dev, &pdesc);
         auto draw_z = [&](float x0, float y0, float x1, float y1, float dist) {
             const float z = static_cast<float>(16777216.0 / static_cast<double>(dist));
-            ZrGpuVertex v[6] = {{x0, y0, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x1, y0, z, 1, 0, 0, 100, 100, 100, 128, 1},
-                                {x0, y1, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x0, y1, z, 1, 0, 0, 100, 100, 100, 128, 1},
-                                {x1, y0, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x1, y1, z, 1, 0, 0, 100, 100, 100, 128, 1}};
+            ZrGpuVertex v[6] = {
+                {x0, y0, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x1, y0, z, 1, 0, 0, 100, 100, 100, 128, 1},
+                {x0, y1, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x0, y1, z, 1, 0, 0, 100, 100, 100, 128, 1},
+                {x1, y0, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x1, y1, z, 1, 0, 0, 100, 100, 100, 128, 1}};
             uint32_t first = zr_gpu_vertices(dev, v, 6);
             ZrGpuDrawParams p = {};
             p.tfx = ZR_TFX_MODULATE;
@@ -612,6 +613,333 @@ void test_cinema_frame() {
     zr_context_destroy(ctx);
 }
 
+/* Verifies that DoF blur transition spans the same physical world distance at 720p (res_scale=1,
+ * dof_div=2) and 1440p (res_scale=2, dof_div=3) without collapsing into a sharp hallway seam. */
+void test_cinema_dof_resolution_invariance(ZrGpuDevice *dev) {
+    auto measure_blur_at_height = [&](int w, int h, float &blur_near_transition, float &blur_far) {
+        const int target_usage =
+            ZR_GPU_USAGE_TARGET | ZR_GPU_USAGE_SAMPLED | ZR_GPU_USAGE_COPY_SOURCE | ZR_GPU_USAGE_COPY_DEST;
+        ZrGpuTexture *target = zr_gpu_texture_create(dev, w, h, ZR_GPU_FORMAT_RGBA16F, target_usage);
+        ZrGpuTexture *depth = zr_gpu_texture_create(dev, w, h, ZR_GPU_FORMAT_DEPTH24_STENCIL8,
+                                                    ZR_GPU_USAGE_TARGET | ZR_GPU_USAGE_SAMPLED);
+        ZrGpuTexture *base =
+            zr_gpu_texture_create(dev, w, h, ZR_GPU_FORMAT_RGBA8, ZR_GPU_USAGE_SAMPLED | ZR_GPU_USAGE_COPY_DEST);
+        ZTEST_CHECK(target && depth && base);
+        if (!target || !depth || !base)
+            return;
+
+        /* Horizontal bands of increasing world distance along y, plus a centered character at z=4. */
+        ZrGpuClear clear = {};
+        clear.clear_color = clear.clear_depth = clear.clear_mask = true;
+        clear.a = 1.0f;
+        zr_gpu_pass_begin(dev, target, depth, &clear);
+        ZrGpuPipelineDesc pdesc = {};
+        pdesc.color_mask = ZR_COLOR_MASK_RGB | ZR_COLOR_MASK_ALPHA;
+        pdesc.has_depth = 1;
+        pdesc.depth_test = ZR_DEPTH_ALWAYS;
+        pdesc.depth_write = 1;
+        pdesc.color_format = 1;
+        ZrGpuPipeline *pipe = zr_gpu_pipeline_get(dev, &pdesc);
+        auto draw_z = [&](float x0, float y0, float x1, float y1, float dist) {
+            const float z = static_cast<float>(16777216.0 / static_cast<double>(dist));
+            ZrGpuVertex v[6] = {
+                {x0, y0, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x1, y0, z, 1, 0, 0, 100, 100, 100, 128, 1},
+                {x0, y1, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x0, y1, z, 1, 0, 0, 100, 100, 100, 128, 1},
+                {x1, y0, z, 1, 0, 0, 100, 100, 100, 128, 1}, {x1, y1, z, 1, 0, 0, 100, 100, 100, 128, 1}};
+            uint32_t first = zr_gpu_vertices(dev, v, 6);
+            ZrGpuDrawParams p = {};
+            p.tfx = ZR_TFX_MODULATE;
+            p.alpha_test = ZR_ATEST_ALWAYS;
+            p.fix = 128;
+            zr_gpu_draw(dev, pipe, nullptr, 0, first, 6, &p);
+        };
+        /* Top half: far wall at z=28m. Bottom half: mid-transition wall at z=12m (just past sharp_end=8.8m). */
+        draw_z(0, 0, static_cast<float>(w), static_cast<float>(h / 2), 28.0f);
+        draw_z(0, static_cast<float>(h / 2), static_cast<float>(w), static_cast<float>(h), 12.0f);
+        /* Centered foreground character at z=4m to lock autofocus to 4m. */
+        draw_z(static_cast<float>(w * 3 / 8), static_cast<float>(h * 3 / 8), static_cast<float>(w * 5 / 8),
+               static_cast<float>(h * 5 / 8), 4.0f);
+        zr_gpu_pass_end(dev);
+        zr_gpu_flush(dev);
+
+        /* Put a sharp vertical bright stripe on the left side so blur spreads energy onto adjacent pixels. */
+        std::vector<uint16_t> hdr(static_cast<size_t>(w) * h * 4, 0);
+        std::vector<uint8_t> bas(static_cast<size_t>(w) * h * 4, 128);
+        const int stripe_x0 = w / 8;
+        const int stripe_w = std::max(4, w / 32);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                float r = 0.10f, g = 0.10f, b = 0.10f;
+                uint8_t ba = 128;
+                if (x >= w * 3 / 8 && x < w * 5 / 8 && y >= h * 3 / 8 && y < h * 5 / 8) {
+                    r = 0.60f;
+                    g = 0.30f;
+                    b = 0.20f;
+                    ba = 255;
+                } else if (x >= stripe_x0 && x < stripe_x0 + stripe_w) {
+                    r = 1.00f;
+                    g = 1.00f;
+                    b = 1.00f;
+                }
+                const size_t i4 = (static_cast<size_t>(y) * w + x) * 4;
+                hdr[i4 + 0] = float_to_half_bits(r);
+                hdr[i4 + 1] = float_to_half_bits(g);
+                hdr[i4 + 2] = float_to_half_bits(b);
+                hdr[i4 + 3] = float_to_half_bits(1.0f);
+                bas[i4 + 3] = ba;
+            }
+        }
+        zr_gpu_texture_write_packed(dev, target, 0, 0, w, h, hdr.data());
+        zr_gpu_texture_write(dev, base, 0, 0, w, h, bas.data());
+
+        zr_cinema::State *state = zr_cinema::create();
+        zr_cinema::Inputs in;
+        in.target = target;
+        in.depth = depth;
+        in.base = base;
+        in.view = make_test_view();
+        in.view_valid = true;
+        in.width = w;
+        in.height = h;
+        in.space_width = ZR_GAME_WIDTH;
+        in.dof = ZR_DOF_ON;
+        in.frame = 1;
+        ZTEST_CHECK(zr_cinema::apply(dev, state, in));
+        ZTEST_CHECK_EQ(zr_gpu_error_count(dev), 0u);
+
+        std::vector<uint16_t> out_raw(static_cast<size_t>(w) * h * 4, 0);
+        ZTEST_CHECK_EQ(zr_gpu_read_raw(dev, target, 0, 0, w, h, out_raw.data()), Z_OK);
+        /* Measure center-of-stripe drop (from 1.0 down toward 0.1) at y=h/4 (z=28m) and y=3h/4 (z=12m). */
+        const int sx = stripe_x0 + stripe_w / 2;
+        const float r_far = half_bits_to_float(out_raw[(static_cast<size_t>(h / 4) * w + sx) * 4]);
+        const float r_mid = half_bits_to_float(out_raw[(static_cast<size_t>(h * 3 / 4) * w + sx) * 4]);
+        blur_far = 1.0f - r_far;
+        blur_near_transition = 1.0f - r_mid;
+
+        zr_cinema::destroy(dev, state);
+        zr_gpu_texture_destroy(dev, target);
+        zr_gpu_texture_destroy(dev, depth);
+        zr_gpu_texture_destroy(dev, base);
+    };
+
+    float mid_720 = 0.0f, far_720 = 0.0f;
+    float mid_1440 = 0.0f, far_1440 = 0.0f;
+    measure_blur_at_height(192, 720, mid_720, far_720);
+    measure_blur_at_height(384, 1440, mid_1440, far_1440);
+    std::printf("cinema dof invariance: 720p(mid=%.3f, far=%.3f) 1440p(mid=%.3f, far=%.3f)\n", mid_720, far_720,
+                mid_1440, far_1440);
+    /* At z=12m (near onset), blur must stay gentle and much smaller than at z=28m at BOTH resolutions. */
+    ZTEST_CHECK(far_720 > 0.15f);
+    ZTEST_CHECK(far_1440 > 0.15f);
+    ZTEST_CHECK(mid_720 < far_720 * 0.55f);
+    ZTEST_CHECK(mid_1440 < far_1440 * 0.55f);
+    ZTEST_CHECK(std::fabs(mid_1440 - mid_720) < 0.12f);
+}
+
+/* Verifies that zr_frame_set_depth_feather preserves exact binary PS2 behavior at 1x resolution
+ * while smoothly feathering FAR, NEAR, and FAR_MASK depth planes at raised resolution. */
+void test_depth_feather_defocus() {
+    ZrContextDesc cdesc = {};
+    ZrContext *ctx = zr_context_create(&cdesc);
+    ZTEST_CHECK(ctx != nullptr);
+    if (!ctx)
+        return;
+
+    ZrViewParams view = make_test_view();
+    auto draw_depth_band = [](ZrFrame *f, int x0, int x1, float dist, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+        const uint32_t z = static_cast<uint32_t>(std::lround(16777216.0 / static_cast<double>(dist)));
+        const uint32_t rgba = static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) |
+                              (static_cast<uint32_t>(b) << 16) | (static_cast<uint32_t>(a) << 24);
+        Zr2dVertex corners[2] = {{x0 * 16, 0, z, rgba, 0, 0, 1.0f, 255},
+                                 {x1 * 16, ZR_GAME_HEIGHT * 16, z, rgba, 1, 1, 1.0f, 255}};
+        zr_2d_sprite(f, corners);
+    };
+
+    /* 1. Original 1x resolution: FAR feather MUST keep exact binary PS2 depth test. */
+    {
+        ZrFrame *f = zr_frame_begin(ctx);
+        zr_clear(f, true, true, 0xff000000u);
+        zr_frame_note_view(f, &view);
+
+        ZrState scene = {};
+        zr_state_default(&scene);
+        scene.depth_test = ZR_DEPTH_GEQUAL;
+        scene.depth_write = 1;
+        zr_2d_set_state(f, &scene);
+        /* Left: z=8m (in front of 10m), Mid: z=12m (just behind 10m), Right: z=25m (far behind 10m). */
+        draw_depth_band(f, 0, 170, 8.0f, 20, 20, 20, 128);
+        draw_depth_band(f, 170, 340, 12.0f, 20, 20, 20, 128);
+        draw_depth_band(f, 340, 512, 25.0f, 20, 20, 20, 128);
+
+        ZrState defocus = {};
+        zr_state_default(&defocus);
+        defocus.blend = ZR_BLEND_FIXED;
+        defocus.fixed_alpha = 128;
+        defocus.depth_test = ZR_DEPTH_GREATER;
+        defocus.depth_write = 0;
+        defocus.color_mask = ZR_WRITE_RGB;
+        zr_2d_set_state(f, &defocus);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_FAR);
+        draw_depth_band(f, 0, 512, 10.0f, 220, 220, 220, 128);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_OFF);
+        zr_frame_submit(f);
+
+        std::vector<uint8_t> px(static_cast<size_t>(ZR_GAME_WIDTH) * ZR_GAME_HEIGHT * 4);
+        ZTEST_CHECK_EQ(zr_target_read(ctx, 0, 0, ZR_GAME_WIDTH, ZR_GAME_HEIGHT, px.data()), Z_OK);
+        const int r_front = px[(224 * ZR_GAME_WIDTH + 85) * 4];
+        const int r_mid = px[(224 * ZR_GAME_WIDTH + 255) * 4];
+        const int r_far = px[(224 * ZR_GAME_WIDTH + 425) * 4];
+        std::printf("depth feather 1x (exact binary): front=%d mid=%d far=%d\n", r_front, r_mid, r_far);
+        ZTEST_CHECK_EQ(r_front, 20);
+        ZTEST_CHECK_EQ(r_mid, 220);
+        ZTEST_CHECK_EQ(r_far, 220);
+    }
+
+    /* 2. Raised resolution (960x720, soft_copies=2): FAR, NEAR, and FAR_MASK must feather smoothly. */
+    zr_context_set_resolution(ctx, 960, 720);
+    {
+        /* FAR mode with ZR_BLEND_FIXED */
+        ZrFrame *f = zr_frame_begin(ctx);
+        zr_clear(f, true, true, 0xff000000u);
+        zr_frame_note_view(f, &view);
+
+        ZrState scene = {};
+        zr_state_default(&scene);
+        scene.depth_test = ZR_DEPTH_GEQUAL;
+        scene.depth_write = 1;
+        zr_2d_set_state(f, &scene);
+        draw_depth_band(f, 0, 170, 8.0f, 20, 20, 20, 128);
+        draw_depth_band(f, 170, 340, 12.5f, 20, 20, 20, 128);
+        draw_depth_band(f, 340, 512, 25.0f, 20, 20, 20, 128);
+
+        ZrState defocus = {};
+        zr_state_default(&defocus);
+        defocus.blend = ZR_BLEND_FIXED;
+        defocus.fixed_alpha = 128;
+        defocus.depth_test = ZR_DEPTH_GREATER;
+        defocus.depth_write = 0;
+        defocus.color_mask = ZR_WRITE_RGB;
+        zr_2d_set_state(f, &defocus);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_FAR);
+        draw_depth_band(f, 0, 512, 10.0f, 220, 220, 220, 128);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_OFF);
+        zr_frame_submit(f);
+
+        std::vector<uint8_t> px(static_cast<size_t>(ZR_GAME_WIDTH) * ZR_GAME_HEIGHT * 4);
+        ZTEST_CHECK_EQ(zr_target_read(ctx, 0, 0, ZR_GAME_WIDTH, ZR_GAME_HEIGHT, px.data()), Z_OK);
+        const int r_front = px[(224 * ZR_GAME_WIDTH + 85) * 4];
+        const int r_mid = px[(224 * ZR_GAME_WIDTH + 255) * 4];
+        const int r_far = px[(224 * ZR_GAME_WIDTH + 425) * 4];
+        std::printf("depth feather 720p FAR: front=%d mid=%d far=%d\n", r_front, r_mid, r_far);
+        ZTEST_CHECK_EQ(r_front, 20);
+        ZTEST_CHECK(r_mid > 60 && r_mid < 180);
+        ZTEST_CHECK(r_far >= 218);
+    }
+
+    {
+        /* NEAR mode (replaces binary mask test) + FAR_MASK mode (smooth alpha ramp). */
+        ZrFrame *f = zr_frame_begin(ctx);
+        zr_clear(f, true, true, 0xff000000u);
+        zr_frame_note_view(f, &view);
+
+        ZrState scene = {};
+        zr_state_default(&scene);
+        scene.depth_test = ZR_DEPTH_GEQUAL;
+        scene.depth_write = 1;
+        zr_2d_set_state(f, &scene);
+        draw_depth_band(f, 0, 170, 4.0f, 20, 20, 20, 128);
+        draw_depth_band(f, 170, 340, 8.2f, 20, 20, 20, 128);
+        draw_depth_band(f, 340, 512, 15.0f, 20, 20, 20, 128);
+
+        ZrState near_blur = {};
+        zr_state_default(&near_blur);
+        near_blur.blend = ZR_BLEND_FIXED;
+        near_blur.fixed_alpha = 128;
+        near_blur.depth_test = ZR_DEPTH_ALWAYS;
+        near_blur.mask_test = ZR_MASKTEST_WHERE_CLEAR;
+        near_blur.depth_write = 0;
+        near_blur.color_mask = ZR_WRITE_RGB;
+        zr_2d_set_state(f, &near_blur);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_NEAR);
+        draw_depth_band(f, 0, 512, 10.0f, 220, 220, 220, 128);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_OFF);
+
+        /* FAR_MASK alpha ramp behind z=10m (alpha was 255 from scene; behind 10m ramps down to 0). */
+        ZrState mask = {};
+        zr_state_default(&mask);
+        mask.depth_test = ZR_DEPTH_GREATER;
+        mask.depth_write = 0;
+        mask.color_mask = ZR_WRITE_A;
+        zr_2d_set_state(f, &mask);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_FAR_MASK);
+        draw_depth_band(f, 0, 512, 10.0f, 0, 0, 0, 0);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_OFF);
+        zr_frame_submit(f);
+
+        std::vector<uint8_t> px(static_cast<size_t>(ZR_GAME_WIDTH) * ZR_GAME_HEIGHT * 4);
+        ZTEST_CHECK_EQ(zr_target_read(ctx, 0, 0, ZR_GAME_WIDTH, ZR_GAME_HEIGHT, px.data()), Z_OK);
+        const int r_near = px[(224 * ZR_GAME_WIDTH + 85) * 4];
+        const int r_mid = px[(224 * ZR_GAME_WIDTH + 255) * 4];
+        const int r_far = px[(224 * ZR_GAME_WIDTH + 425) * 4];
+        const int a_near = px[(224 * ZR_GAME_WIDTH + 85) * 4 + 3];
+        const int a_far = px[(224 * ZR_GAME_WIDTH + 425) * 4 + 3];
+        std::printf("depth feather 720p NEAR: near=%d mid=%d far=%d | FAR_MASK a_near=%d a_far=%d\n", r_near, r_mid,
+                    r_far, a_near, a_far);
+        ZTEST_CHECK(r_near >= 218);
+        ZTEST_CHECK(r_mid > 60 && r_mid < 180);
+        ZTEST_CHECK_EQ(r_far, 20);
+        ZTEST_CHECK(a_near >= 250);
+        ZTEST_CHECK(a_far < 40);
+    }
+
+    {
+        /* Regression: consecutive draws with identical ZrState where depth_feather toggles
+         * OFF -> FAR -> OFF must NOT be coalesced by emit() (first and third stay binary,
+         * middle feathers smoothly). */
+        ZrFrame *f = zr_frame_begin(ctx);
+        zr_clear(f, true, true, 0xff000000u);
+        zr_frame_note_view(f, &view);
+
+        ZrState scene = {};
+        zr_state_default(&scene);
+        scene.depth_test = ZR_DEPTH_GEQUAL;
+        scene.depth_write = 1;
+        zr_2d_set_state(f, &scene);
+        draw_depth_band(f, 0, 512, 12.5f, 20, 20, 20, 128);
+
+        ZrState defocus = {};
+        zr_state_default(&defocus);
+        defocus.blend = ZR_BLEND_FIXED;
+        defocus.fixed_alpha = 128;
+        defocus.depth_test = ZR_DEPTH_GREATER;
+        defocus.depth_write = 0;
+        defocus.color_mask = ZR_WRITE_RGB;
+        zr_2d_set_state(f, &defocus);
+
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_OFF);
+        draw_depth_band(f, 0, 170, 10.0f, 220, 220, 220, 128);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_FAR);
+        draw_depth_band(f, 170, 340, 10.0f, 220, 220, 220, 128);
+        zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_OFF);
+        draw_depth_band(f, 340, 512, 10.0f, 220, 220, 220, 128);
+        zr_frame_submit(f);
+
+        std::vector<uint8_t> px(static_cast<size_t>(ZR_GAME_WIDTH) * ZR_GAME_HEIGHT * 4);
+        ZTEST_CHECK_EQ(zr_target_read(ctx, 0, 0, ZR_GAME_WIDTH, ZR_GAME_HEIGHT, px.data()), Z_OK);
+        const int r_first = px[(224 * ZR_GAME_WIDTH + 85) * 4];
+        const int r_mid = px[(224 * ZR_GAME_WIDTH + 255) * 4];
+        const int r_third = px[(224 * ZR_GAME_WIDTH + 425) * 4];
+        std::printf("depth feather 720p coalesce (OFF->FAR->OFF): first=%d mid=%d third=%d\n", r_first, r_mid,
+                    r_third);
+        ZTEST_CHECK_EQ(r_first, 220);
+        ZTEST_CHECK(r_mid > 60 && r_mid < 180);
+        ZTEST_CHECK_EQ(r_third, 220);
+    }
+
+    ZTEST_CHECK_EQ(zr_gpu_error_count(zr_context_gpu(ctx)), 0u);
+    zr_context_destroy(ctx);
+}
+
 } // namespace
 
 int main() {
@@ -624,7 +952,9 @@ int main() {
     }
     test_cinema_gpu(dev);
     test_cinema_resize(dev);
+    test_cinema_dof_resolution_invariance(dev);
     zr_gpu_destroy(dev);
     test_cinema_frame();
+    test_depth_feather_defocus();
     ZTEST_END();
 }

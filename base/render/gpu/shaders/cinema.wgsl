@@ -286,10 +286,11 @@ fn cs_dof_autofocus(@builtin(local_invocation_id) lid: vec3u) {
 }
 
 // ---- program cs_dof_coc
-// Half-res HDR color + signed Circle-of-Confusion preparation with foreground-safe downsampling.
+// Adaptive-res HDR color + signed Circle-of-Confusion preparation with foreground-safe full-block
+// downsampling across all ddiv x ddiv pixels (prevents motion aliasing at 1440p/4K).
 // p[0]: (k, c, full_w, full_h)
 // p[1]: (region.x0, region.y0, region.x1, region.y1)
-// p[2]: (max_coc, aperture_scale, 0, 0)
+// p[2]: (max_coc, aperture_scale, dof_div, res_scale)
 @group(0) @binding(2) var src_color: texture_2d<f32>;
 @group(0) @binding(3) var depth_full: texture_2d<f32>;
 @group(0) @binding(4) var focus_tex: texture_2d<f32>;
@@ -307,7 +308,7 @@ fn cs_dof_coc(@builtin(global_invocation_id) gid: vec3u) {
     if (strength < 0.005) {
         return;
     }
-    let ddiv = max(i32(u.p[2].z + 0.5), 2);
+    let ddiv = clamp(i32(u.p[2].z + 0.5), 2, 4);
     let center = vec2f(q * ddiv) + vec2f(f32(ddiv) * 0.5);
     if (u.p[1].z <= u.p[1].x || u.p[1].w <= u.p[1].y ||
         center.x < u.p[1].x || center.y < u.p[1].y ||
@@ -322,57 +323,70 @@ fn cs_dof_coc(@builtin(global_invocation_id) gid: vec3u) {
     let focus_dist = focus.x;
     let max_coc = u.p[2].x;
     let aperture = u.p[2].y;
+    let res_scale = select(max(max_coc / 2.6, 0.5), u.p[2].w, u.p[2].w > 0.0);
 
-    var cocs: array<f32, 4>;
-    var avg_coc = 0.0;
+    var cocs: array<f32, 16>;
     var max_c = 0.0;
     let base = q * ddiv;
-    let off0 = (ddiv - 2) / 2;
-    let step_p = (ddiv + 1) / 2;
-    for (var j = 0; j < 2; j = j + 1) {
-        for (var i = 0; i < 2; i = i + 1) {
-            let idx = j * 2 + i;
-            let p = clamp(base + vec2i(off0 + i * step_p, off0 + j * step_p), reg_min, reg_max);
+    let inv_count = 1.0 / f32(ddiv * ddiv);
+    for (var j = 0; j < ddiv; j = j + 1) {
+        for (var i = 0; i < ddiv; i = i + 1) {
+            let idx = j * ddiv + i;
+            let p = clamp(base + vec2i(i, j), reg_min, reg_max);
             let z = view_distance(textureLoad(depth_full, p, 0).r, u.p[0].x, u.p[0].y);
             let coc = signed_coc(z, focus_dist, max_coc, aperture, strength);
             cocs[idx] = coc;
-            avg_coc = avg_coc + coc * 0.25;
             max_c = max(max_c, coc);
         }
     }
     if (max_c <= 0.0) {
-        // All four samples are in the sharp focus zone: read one tap for border safety.
-        let p0 = clamp(base + vec2i(ddiv / 2), reg_min, reg_max);
-        let col0 = sanitize_rgb(textureLoad(src_color, p0, 0).rgb);
-        textureStore(coc_out, q, vec4f(col0, 0.0));
+        // All samples in the block are in the sharp focus zone: box-average for clean anti-aliased
+        // downsampling without point-sampling shimmer in motion.
+        var s_sum = vec3f(0.0);
+        for (var j = 0; j < ddiv; j = j + 1) {
+            for (var i = 0; i < ddiv; i = i + 1) {
+                let p = clamp(base + vec2i(i, j), reg_min, reg_max);
+                s_sum = s_sum + sanitize_rgb(textureLoad(src_color, p, 0).rgb);
+            }
+        }
+        textureStore(coc_out, q, vec4f(sanitize_rgb(s_sum * inv_count), 0.0));
         return;
     }
 
     var c_sum = vec3f(0.0);
     var w_sum = 0.0;
-    for (var j = 0; j < 2; j = j + 1) {
-        for (var i = 0; i < 2; i = i + 1) {
-            let idx = j * 2 + i;
-            let p = clamp(base + vec2i(off0 + i * step_p, off0 + j * step_p), reg_min, reg_max);
+    var coc_sum = 0.0;
+    var coc_w_sum = 0.0;
+    for (var j = 0; j < ddiv; j = j + 1) {
+        for (var i = 0; i < ddiv; i = i + 1) {
+            let idx = j * ddiv + i;
+            let p = clamp(base + vec2i(i, j), reg_min, reg_max);
             let col = sanitize_rgb(textureLoad(src_color, p, 0).rgb);
             let coc = cocs[idx];
+            let norm_c = coc / res_scale;
             // Inverse-luma Karis-like weight prevents extreme single-pixel HDR fireflies while
-            // preserving genuine HDR bokeh highlights; strict CoC affinity blocks sharp foreground bleed.
+            // preserving genuine HDR bokeh highlights; resolution-independent CoC affinity blocks
+            // sharp foreground bleed into background cells.
             let karis = 1.0 / (1.0 + luma_rec709(col) * 0.12);
-            let aff = smoothstep(0.0, 1.0, coc) + 0.002;
+            let aff = smoothstep(0.0, 1.0, norm_c) + 0.002;
             let w = karis * aff;
             c_sum = c_sum + col * w;
             w_sum = w_sum + w;
+            coc_sum = coc_sum + coc * aff;
+            coc_w_sum = coc_w_sum + aff;
         }
     }
     let rgb = sanitize_rgb(c_sum / max(w_sum, 1e-5));
-    textureStore(coc_out, q, vec4f(rgb, clamp(avg_coc, 0.0, max_coc)));
+    let out_coc = coc_sum / max(coc_w_sum, 1e-5);
+    textureStore(coc_out, q, vec4f(rgb, clamp(out_coc, 0.0, max_coc)));
 }
 
 // ---- program cs_dof_bokeh
-// Half-res physical circular Vogel-disk bokeh gather (24 taps) with foreground silhouette protection.
-// p[0]: (hw, hh, max_coc, 0)
-// p[1]: (reg_u0, reg_v0, reg_u1, reg_v1) inset half-res UV bounds inside the active viewport
+// Adaptive-res physical circular Vogel-disk bokeh gather with foreground silhouette protection,
+// smooth onset out of center_rgb, and CoC preservation in alpha for bilateral composite upsampling.
+// p[0]: (hw, hh, max_coc, radius_scale)
+// p[1]: (reg_u0, reg_v0, reg_u1, reg_v1) inset sub-res UV bounds inside the active viewport
+// p[2]: (res_scale, 0, 0, 0)
 @group(0) @binding(2) var coc_tex: texture_2d<f32>;
 @group(0) @binding(3) var focus_tex: texture_2d<f32>;
 @group(0) @binding(4) var bokeh_out: texture_storage_2d<rgba16float, write>;
@@ -463,23 +477,27 @@ fn cs_dof_bokeh(@builtin(global_invocation_id) gid: vec3u) {
     let center_coc = center.a;
 
     let max_coc = u.p[0].z;
-    let gather_r = min(center_coc * 1.15, max_coc + 0.5);
-    if (center_coc < 0.25 || gather_r < 0.5) {
-        textureStore(bokeh_out, q, vec4f(sanitize_rgb(center_rgb), 0.0));
+    let res_scale = select(max(max_coc / 2.6, 0.5), u.p[2].x, u.p[2].x > 0.0);
+    let norm_coc = center_coc / res_scale;
+    let gather_r = min(center_coc * 1.15, max_coc + 0.5 * res_scale);
+    let radius_scale = select(1.0, u.p[0].w, u.p[0].w > 0.0);
+    let texel_r = gather_r * radius_scale;
+    let stored_coc = clamp(center_coc, 0.0, max_coc);
+    if (norm_coc <= 0.05 || texel_r <= 0.12) {
+        textureStore(bokeh_out, q, vec4f(sanitize_rgb(center_rgb), stored_coc));
         return;
     }
 
-    let radius_scale = select(1.0, u.p[0].w, u.p[0].w > 0.0);
-    let texel_r = gather_r * radius_scale;
     let angle_off = gradient_noise(vec2f(q)) * TAU;
     let ca = cos(angle_off);
     let sa = sin(angle_off);
     let scale_uv = texel_r * inv_size;
-    let coc_thresh = center_coc - 0.6;
+    let coc_thresh = center_coc - 0.6 * res_scale;
+    let cover_half = 0.85 * res_scale;
     var bg_acc = center_rgb * 0.5;
     var bg_w = 0.5;
 
-    if (texel_r <= 2.2) {
+    if (texel_r <= 1.5) {
         for (var i = 0; i < BOKEH_TAPS_8; i = i + 1) {
             let d = BOKEH_DISK_8[i];
             let tap_r = d.z * gather_r;
@@ -488,13 +506,13 @@ fn cs_dof_bokeh(@builtin(global_invocation_id) gid: vec3u) {
             let s = textureSampleLevel(coc_tex, linear_clamp, tap_uv, 0.0);
             let s_coc = s.a;
             if (s_coc >= coc_thresh) {
-                let cover = smoothstep(tap_r - 0.85, tap_r + 0.85, s_coc);
-                let w = cover * smoothstep(0.0, 1.0, s_coc);
+                let cover = smoothstep(tap_r - cover_half, tap_r + cover_half, s_coc);
+                let w = cover * smoothstep(0.0, res_scale, s_coc);
                 bg_acc = bg_acc + s.rgb * w;
                 bg_w = bg_w + w;
             }
         }
-    } else if (texel_r <= 4.6) {
+    } else if (texel_r <= 4.0) {
         for (var i = 0; i < BOKEH_TAPS_16; i = i + 1) {
             let d = BOKEH_DISK_16[i];
             let tap_r = d.z * gather_r;
@@ -503,8 +521,8 @@ fn cs_dof_bokeh(@builtin(global_invocation_id) gid: vec3u) {
             let s = textureSampleLevel(coc_tex, linear_clamp, tap_uv, 0.0);
             let s_coc = s.a;
             if (s_coc >= coc_thresh) {
-                let cover = smoothstep(tap_r - 0.85, tap_r + 0.85, s_coc);
-                let w = cover * smoothstep(0.0, 1.0, s_coc);
+                let cover = smoothstep(tap_r - cover_half, tap_r + cover_half, s_coc);
+                let w = cover * smoothstep(0.0, res_scale, s_coc);
                 bg_acc = bg_acc + s.rgb * w;
                 bg_w = bg_w + w;
             }
@@ -518,8 +536,8 @@ fn cs_dof_bokeh(@builtin(global_invocation_id) gid: vec3u) {
             let s = textureSampleLevel(coc_tex, linear_clamp, tap_uv, 0.0);
             let s_coc = s.a;
             if (s_coc >= coc_thresh) {
-                let cover = smoothstep(tap_r - 0.85, tap_r + 0.85, s_coc);
-                let w = cover * smoothstep(0.0, 1.0, s_coc);
+                let cover = smoothstep(tap_r - cover_half, tap_r + cover_half, s_coc);
+                let w = cover * smoothstep(0.0, res_scale, s_coc);
                 bg_acc = bg_acc + s.rgb * w;
                 bg_w = bg_w + w;
             }
@@ -527,14 +545,16 @@ fn cs_dof_bokeh(@builtin(global_invocation_id) gid: vec3u) {
     }
 
     let bg_rgb = bg_acc / max(bg_w, 1e-5);
-    textureStore(bokeh_out, q, vec4f(sanitize_rgb(bg_rgb), 0.0));
+    let onset = smoothstep(0.05, 0.65, norm_coc) * smoothstep(0.12, 0.75, texel_r);
+    let out_rgb = mix(center_rgb, bg_rgb, onset);
+    textureStore(bokeh_out, q, vec4f(sanitize_rgb(out_rgb), stored_coc));
 }
 
 // ---- program cs_dof_composite
 // Full-res DoF composite preserving sharp foreground silhouettes and exact alpha.
 // p[0]: (k, c, full_w, full_h)
 // p[1]: (region.x0, region.y0, region.x1, region.y1)
-// p[2]: (max_coc, aperture_scale, 0, 0)
+// p[2]: (max_coc, aperture_scale, res_scale, 0)
 @group(0) @binding(2) var src_color: texture_2d<f32>;
 @group(0) @binding(3) var depth_full: texture_2d<f32>;
 @group(0) @binding(4) var bokeh_tex: texture_2d<f32>;
@@ -562,9 +582,11 @@ fn cs_dof_composite(@builtin(global_invocation_id) gid: vec3u) {
 
     let z = view_distance(textureLoad(depth_full, p, 0).r, u.p[0].x, u.p[0].y);
     let full_coc = signed_coc(z, focus.x, u.p[2].x, u.p[2].y, strength);
-    // Far-background-only blur strictly gated by full-res pixel CoC (full_coc >= 0) so controlled
+    let res_scale = select(max(u.p[2].x / 2.6, 0.5), u.p[2].z, u.p[2].z > 0.0);
+    let norm_coc = full_coc / res_scale;
+    // Far-background-only blur strictly gated by resolution-independent full-res CoC so controlled
     // characters, mechas, and near-camera geometry stay 100% razor sharp with zero halos.
-    let bg_blend = smoothstep(0.65, 2.8, full_coc);
+    let bg_blend = smoothstep(0.40, 2.55, norm_coc);
     if (bg_blend <= 1e-4) {
         textureStore(dst_color, p, vec4f(own_rgb, own_a));
         return;
@@ -573,11 +595,26 @@ fn cs_dof_composite(@builtin(global_invocation_id) gid: vec3u) {
     let h_last = max(h_dims_i - vec2i(1), vec2i(0));
     let q_min = clamp(vec2i(ceil((u.p[1].xy - vec2f(1.0)) * 0.5)), vec2i(0), h_last);
     let q_max = clamp(vec2i(floor((u.p[1].zw - vec2f(1.0)) * 0.5)), q_min, h_last);
-    let inv_h = 1.0 / max(vec2f(h_dims_i), vec2f(1.0));
-    let uv_lo = (vec2f(q_min) + 0.5) * inv_h;
-    let uv_hi = (vec2f(q_max) + 0.5) * inv_h;
-    let uv = clamp((t * 0.5) * inv_h, uv_lo, uv_hi);
-    let bokeh_rgb = sanitize_rgb(textureSampleLevel(bokeh_tex, linear_clamp, uv, 0.0).rgb);
+    let b_pos = clamp(t * 0.5 - vec2f(0.5), vec2f(q_min), vec2f(q_max));
+    let b0 = vec2i(floor(b_pos));
+    let bf = clamp(b_pos - vec2f(b0), vec2f(0.0), vec2f(1.0));
+    var b_sum = vec3f(0.0);
+    var bw_sum = 0.0;
+    for (var j = 0; j < 2; j = j + 1) {
+        let wy = select(1.0 - bf.y, bf.y, j == 1);
+        for (var i = 0; i < 2; i = i + 1) {
+            let wx = select(1.0 - bf.x, bf.x, i == 1);
+            let c = clamp(b0 + vec2i(i, j), q_min, q_max);
+            let s = textureLoad(bokeh_tex, c, 0);
+            let s_norm = s.a / res_scale;
+            let coc_diff = abs(s_norm - norm_coc);
+            let w_coc = exp(-coc_diff * coc_diff * 1.5) * (smoothstep(0.0, 0.25, s_norm) + 0.005);
+            let w = (wx * wy) * (w_coc + 1e-4);
+            b_sum = b_sum + sanitize_rgb(s.rgb) * w;
+            bw_sum = bw_sum + w;
+        }
+    }
+    let bokeh_rgb = sanitize_rgb(b_sum / max(bw_sum, 1e-5));
 
     let out_rgb = sanitize_rgb(mix(own_rgb, bokeh_rgb, bg_blend));
     textureStore(dst_color, p, vec4f(out_rgb, own_a));
@@ -730,7 +767,7 @@ fn cs_flare_apply(@builtin(global_invocation_id) gid: vec3u) {
 // p[0]: (k, c, full_w, full_h)
 // p[1]: (region.x0, region.y0, region.x1, region.y1)
 // p[2]: (max_coc, aperture_scale, flare_intensity, flags_mask: bit0=dof, bit1=flare)
-// p[3]: (tonemap_mode: 0=classic, 1=agx, 2=aces; hdr_peak; 0; 0)
+// p[3]: (tonemap_mode: 0=classic, 1=agx, 2=aces; hdr_peak; res_scale; 0)
 // p[4]: (dof_uv_lo.x, dof_uv_lo.y, dof_uv_hi.x, dof_uv_hi.y)
 // p[5]: (inv_full.x, inv_full.y, flare_half_dy, 0)
 // p[6]: (reg_v0, reg_v1, 0, 0)
@@ -814,10 +851,38 @@ fn cs_cinema_composite(@builtin(global_invocation_id) gid: vec3u) {
             if (focus.y >= 0.005) {
                 let z = finite_clamp(view_distance(textureLoad(depth_full, p, 0).r, u.p[0].x, u.p[0].y), 65000.0);
                 let full_coc = signed_coc(z, focus.x, u.p[2].x, u.p[2].y, focus.y);
-                let bg_blend = smoothstep(0.65, 2.8, full_coc);
+                let res_scale = select(max(u.p[2].x / 2.6, 0.5), u.p[3].z, u.p[3].z > 0.0);
+                let norm_coc = full_coc / res_scale;
+                let bg_blend = smoothstep(0.40, 2.55, norm_coc);
                 if (bg_blend > 1e-4) {
+                    // CoC-aware 2x2 bilateral upsample from bokeh_tex (alpha holds sub-res CoC)
+                    // to keep foreground silhouettes crisp and avoid motion shimmering.
+                    let b_dims = vec2i(textureDimensions(bokeh_tex));
+                    let b_dims_f = vec2f(b_dims);
+                    let b_last = max(b_dims - vec2i(1), vec2i(0));
+                    let q_min = clamp(vec2i(floor(u.p[4].xy * b_dims_f)), vec2i(0), b_last);
+                    let q_max = clamp(vec2i(floor(u.p[4].zw * b_dims_f)), q_min, b_last);
                     let uv_b = clamp(t * u.p[7].xy, u.p[4].xy, u.p[4].zw);
-                    let bokeh_rgb = textureSampleLevel(bokeh_tex, linear_clamp, uv_b, 0.0).rgb;
+                    let b_pos = uv_b * b_dims_f - vec2f(0.5);
+                    let b0 = vec2i(floor(b_pos));
+                    let bf = clamp(b_pos - vec2f(b0), vec2f(0.0), vec2f(1.0));
+                    var b_sum = vec3f(0.0);
+                    var bw_sum = 0.0;
+                    for (var j = 0; j < 2; j = j + 1) {
+                        let wy = select(1.0 - bf.y, bf.y, j == 1);
+                        for (var i = 0; i < 2; i = i + 1) {
+                            let wx = select(1.0 - bf.x, bf.x, i == 1);
+                            let c = clamp(b0 + vec2i(i, j), q_min, q_max);
+                            let s = textureLoad(bokeh_tex, c, 0);
+                            let s_norm = s.a / res_scale;
+                            let coc_diff = abs(s_norm - norm_coc);
+                            let w_coc = exp(-coc_diff * coc_diff * 1.5) * (smoothstep(0.0, 0.25, s_norm) + 0.005);
+                            let w = (wx * wy) * (w_coc + 1e-4);
+                            b_sum = b_sum + s.rgb * w;
+                            bw_sum = bw_sum + w;
+                        }
+                    }
+                    let bokeh_rgb = b_sum / max(bw_sum, 1e-5);
                     rgb = mix(rgb, bokeh_rgb, bg_blend);
                 }
             }

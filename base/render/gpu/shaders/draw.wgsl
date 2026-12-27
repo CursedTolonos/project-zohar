@@ -7,7 +7,7 @@ struct Draw {
     levels: vec4f,        // a texture with smaller levels (ZrGpuTextureLevels): k, scale, the highest level (negative: the nearest level; 0: level 0 alone, or the card's level when w is negative), the factor on q; for the card's level (w -1): the bias in x and the card's level where the levels start in y
     light: vec4u,         // the draw's lighting record in x (lighting.wgsl), read only by the programs that light each pixel; the blend's part in y (blend_part); the second layer's lighting record + 1 in z (0 for none); the share of the surface's reflection strip in w (reflect_of) and contact ID in high 16 bits
     packed0: vec4u,       // x: layer 1 packed modes+flags_lo; y: layer 1 flags_w (premultiply, whole, hdr, pbr, normal/rmh, luma); z: layer 1 fog_rgb (bits 0..23) + fix (bits 24..31); w: layer 2 packed modes+flags
-    packed1: vec4u,       // x: layer 2 fog_rgb (bits 0..23) + fix (bits 24..31); yzw: reserved
+    packed1: vec4u,       // x: layer 2 fog_rgb (bits 0..23) + fix (bits 24..31); y: depth_feather flags; zw: reserved
 }
 
 fn draw_tfx() -> u32 { return draw.packed0.x & 3u; }
@@ -46,6 +46,7 @@ fn draw_second_fog_rgb() -> vec3f {
     return vec3f(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
 }
 fn draw_second_fix() -> f32 { return f32((draw.packed1.x >> 24u) & 255u) / 128.0; }
+fn draw_depth_feather() -> u32 { return draw.packed1.y & 15u; }
 
 // The draw has a second layer (ZrGpuPipelineDesc.second), set when the pipeline is made: the
 // fragment stage adds it over the first layer's color as the target stores it.
@@ -1173,6 +1174,45 @@ fn soft_particle_fade(depth_tex: texture_2d<f32>, soft_params: vec4f, position: 
         return 1.0;
     }
     return smoothstep(0.0, soft_params.z, max(scene_z - frag_z, 0.0));
+}
+
+// Smooth depth-plane feathering for screen-space defocus/blur draws (packed1.y bits 0..1):
+//   mode 0: standard soft-particle intersection fade
+//   mode 1 (FAR) / 3 (FAR_MASK): 0 at and in front of plane Z, smoothstep to 1 behind plane Z
+//                                over max(frag_z * 0.55, 1.0) world units (1 on sky)
+//   mode 2 (NEAR):               0 at and behind plane Z (and sky), smoothstep to 1 in front of
+//                                plane Z over max(frag_z * 0.35, 0.5) world units
+fn soft_depth_feather(depth_tex: texture_2d<f32>, soft_params: vec4f, position: vec2f,
+                      stored_depth: f32, mode: u32) -> f32 {
+    if (mode == 0u) {
+        return soft_particle_fade(depth_tex, soft_params, position, stored_depth);
+    }
+    if (stored_depth <= 1e-6) {
+        return 1.0;
+    }
+    if (stored_depth >= 0.9999) {
+        return select(1.0, 0.0, mode == 2u);
+    }
+    let frag_z = occ_view_distance(stored_depth, soft_params.x, soft_params.y);
+    if (frag_z <= 0.0) {
+        return 1.0;
+    }
+    let size = vec2i(textureDimensions(depth_tex)) - vec2i(1);
+    let coord = clamp(vec2i(position), vec2i(0), size);
+    let scene_stored = textureLoad(depth_tex, coord, 0).r;
+    if (scene_stored <= 1e-6) {
+        return select(1.0, 0.0, mode == 2u);
+    }
+    let scene_z = occ_view_distance(scene_stored, soft_params.x, soft_params.y);
+    if (scene_z <= 0.0) {
+        return select(1.0, 0.0, mode == 2u);
+    }
+    if (mode == 2u) {
+        let feather = max(frag_z * 0.35, 0.5);
+        return smoothstep(0.0, feather, max(frag_z - scene_z, 0.0));
+    }
+    let feather = max(frag_z * 0.55, 1.0);
+    return smoothstep(0.0, feather, max(scene_z - frag_z, 0.0));
 }
 
 // The ambient occlusion factor at a translucent fragment's screen position and stored depth,

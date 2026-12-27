@@ -357,6 +357,14 @@ typedef struct ZrGpuDrawParams {
      * 0: standard hardware sampler, 1: Mitchell-Netravali bicubic (4x4),
      * 2: Lanczos-3 with anti-ringing clamp (6x6). */
     uint8_t sample_filter;
+    /* Smooth depth-plane feathering for depth-tested screen blur / defocus draws in a read-only
+     * depth pass (ZrGpuPipelineDesc.soft_particle = 1):
+     *   bits 0..1: mode (0: soft particle, 1: far-field blur behind plane Z,
+     *                    2: near-field blur in front of plane Z, 3: far-field alpha-only mask)
+     *   bits 2..3: alpha override (0: keep shader alpha / premultiply,
+     *                    1: draw_fix() * fade for converted ZR_BLEND_FIXED,
+     *                    2: fade for converted ZR_BLEND_NONE). */
+    uint8_t depth_feather;
 } ZrGpuDrawParams;
 
 /* Per-pixel lighting: the color programs of the scene's vertex stage (the lit variants of

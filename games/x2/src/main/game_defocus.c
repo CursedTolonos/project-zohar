@@ -136,6 +136,9 @@ static struct {
 
 /* Whether a type 09 layer asked this frame for the picture to be written back into the work page. */
 static int defocusFlipWriteBack;
+/* Whether the work page currently holds a feathered foreground alpha mask written by type 02 this
+ * frame (so type 03 should blend with modulated alpha instead of fixed alpha). */
+static int defocusWorkFeatheredMask;
 
 /* ---- Pictures shorter than a logic frame ----
  *
@@ -384,6 +387,7 @@ static void defocus_strip_vertex(const Zr2dVertex *vertex, u32 adc, int textured
 /* The pass begins: the depth buffer's writes were masked for all layers, which every state here does itself. */
 static void defocus_emit_frame_begin(void) {
     defocusFlipWriteBack = 0;
+    defocusWorkFeatheredMask = 0;
 }
 
 /* The pass ends: while a type 09 layer runs, convert the picture to BT.601 luminance (matching the
@@ -415,6 +419,7 @@ static void defocus_emit_frame_end(void) {
     if (defocusFlipWriteBack && defocus_logic()) {
         x2_gsPageCopy(X2_GS_PAGE_FRAME, X2_GS_PAGE_WORK);
         x2_gsPageDone();
+        defocusWorkFeatheredMask = 0;
     }
 }
 
@@ -606,6 +611,7 @@ static void defocus_emit_type02_copy(int displayPage, int workPage) {
     ZrState state;
     int slot;
 
+    defocusWorkFeatheredMask = 0;
     if (frame == NULL) {
         return;
     }
@@ -625,20 +631,31 @@ static void defocus_emit_type02_copy(int displayPage, int workPage) {
 
 /* Type 02 with a depth: a black sprite of alpha 0 over the copy in the work page with the depth test "greater" at
  * that depth, so that the pixels behind it are left out by the type 03 layers; then the frame is the target again. */
-static void defocus_emit_type02_depth_mask(int workPage, int displayPage, u32 depth) {
+static void defocus_emit_type02_depth_mask(int workPage, int displayPage, u32 depth, int allowFeather) {
     ZrFrame *frame = x2_frame_current();
     Zr2dVertex corners[2];
     ZrState state;
 
     (void)displayPage;
+    defocusWorkFeatheredMask = 0;
     if (frame != NULL && x2_gsPageTarget(x2_gsPageOfBase((unsigned int)workPage))) {
+        const int feather = allowFeather && zr_frame_soft_copies(frame) > 1 && (int)depth > 16;
+
         x2_gsPageState(&state, -1, 0, 0);
         state.anchor = (uint8_t)defocusAnchor;
         state.depth_test = ZR_DEPTH_GREATER;
+        if (feather) {
+            state.color_mask = ZR_WRITE_A;
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_FAR_MASK);
+            defocusWorkFeatheredMask = 1;
+        }
         zr_2d_set_state(frame, &state);
         defocus_vertex(&corners[0], 0x6FF8, 0x71F7, depth, 0, 0, 0);
         defocus_vertex(&corners[1], 0x8FF8, 0x8DF7, depth, 0, 0, 0);
         zr_2d_sprite(frame, corners);
+        if (feather) {
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
+        }
     }
     x2_gsPageTarget(X2_GS_PAGE_FRAME);
 }
@@ -737,6 +754,7 @@ static void defocus_emit_star_strip(const DefocusStarVertex *vertices, int count
 static void defocus_emit_type10_copy(int displayPage, int workPage) {
     x2_gsPageCopy(x2_gsPageOfBase((unsigned int)displayPage), x2_gsPageOfBase((unsigned int)workPage));
     x2_gsPageDone();
+    defocusWorkFeatheredMask = 0;
 }
 
 /* Start of the wave grid of type 11: textured sprites in the colour (red, green, blue, alpha), in the state set
@@ -779,7 +797,30 @@ static void defocus_emit_soft_copy(const u8 *color, int alpha, int copies, int l
     if (frame == NULL || !defocus_state(&state, 1)) {
         return;
     }
+    if (defocusDraw.textureAlpha && defocusWorkFeatheredMask) {
+        /* Type 03 reads the feathered foreground alpha mask written by type 02: blend by modulated
+         * texel * piece alpha so the foreground blur fades smoothly across the depth plane. */
+        state.blend = ZR_BLEND_NORMAL;
+        state.fixed_alpha = 0x80;
+        state.color_mask = ZR_WRITE_RGB;
+        zr_2d_set_state(frame, &state);
+        for (piece = 1; piece <= copies; piece++) {
+            const u32 piece_rgba = defocus_rgba(color[0], color[1], color[2], zr_soft_copy_alpha(alpha, copies, piece));
+
+            defocus_vertex(&corners[0], DEFOCUS_SCREEN_X_BIAS + zr_soft_copy_step(left * 16, 16, copies, piece),
+                           DEFOCUS_SCREEN_Y_BIAS + zr_soft_copy_step(top * 16, 16, copies, piece), depth, piece_rgba, 0,
+                           0);
+            defocus_vertex(&corners[1], DEFOCUS_SCREEN_X_END + zr_soft_copy_step(right * 16, 16, copies, piece),
+                           DEFOCUS_SCREEN_Y_END + zr_soft_copy_step(bottom * 16, 16, copies, piece), depth, piece_rgba,
+                           DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED);
+            zr_2d_sprite(frame, corners);
+        }
+        return;
+    }
     state.blend = ZR_BLEND_FIXED;
+    if (!defocusDraw.textureAlpha) {
+        zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_FAR);
+    }
     for (piece = 1; piece <= copies; piece++) {
         state.fixed_alpha = (uint8_t)zr_soft_copy_alpha(alpha, copies, piece);
         zr_2d_set_state(frame, &state);
@@ -789,6 +830,9 @@ static void defocus_emit_soft_copy(const u8 *color, int alpha, int copies, int l
                        DEFOCUS_SCREEN_Y_END + zr_soft_copy_step(bottom * 16, 16, copies, piece), depth, rgba,
                        DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED);
         zr_2d_sprite(frame, corners);
+    }
+    if (!defocusDraw.textureAlpha) {
+        zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
     }
 }
 
@@ -829,21 +873,43 @@ void x2_DefocusMainType01(DefocusLayer *layer, XglPacket *packet) {
     bottom = (bottom << 4) + DEFOCUS_SCREEN_Y_END;
     depth = layer->parameters[2];
     if (layer->parameters[1] != 0) {
+        ZrFrame *frame = x2_frame_current();
+
         do {
             repeat++;
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_FAR);
             defocus_emit_textured_sprite(color[0], color[1], color[2], color[3], 0, 0, left, top, depth,
                                          DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED, right, bottom, depth);
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
         } while (repeat < (u32)layer->parameters[1]);
     }
+}
+
+/* Whether any active layer after `layer` is type 07 (radial zoom reads WORK RGB with tcc = 0 and
+ * relies on type 02 clearing masked pixels to black RGB). */
+static int defocus_has_later_type07(const DefocusLayer *layer) {
+    int index;
+
+    if (layer < x2_GameDefocusParam || layer >= x2_GameDefocusParam + DEFOCUS_LAYER_COUNT) {
+        return 1;
+    }
+    for (index = (int)(layer - x2_GameDefocusParam) + 1; index < DEFOCUS_LAYER_COUNT; index++) {
+        if (x2_GameDefocusParam[index].type == 7) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void x2_DefocusMainType02(DefocusLayer *layer, XglPacket *packet) {
     int depth;
 
+    (void)packet;
     defocus_emit_type02_copy(x2_sRender.display_buffer_base, x2_sRender.vram.work_buffer_base);
     depth = layer->parameters[1];
     if (depth != 0) {
-        defocus_emit_type02_depth_mask(x2_sRender.vram.work_buffer_base, x2_sRender.display_buffer_base, depth);
+        defocus_emit_type02_depth_mask(x2_sRender.vram.work_buffer_base, x2_sRender.display_buffer_base, (u32)depth,
+                                       !defocus_has_later_type07(layer));
         return;
     }
     defocus_emit_type02_frame_restore(x2_sRender.display_buffer_base);
@@ -857,8 +923,12 @@ void x2_DefocusMainType03(DefocusLayer *layer, XglPacket *packet) {
     int bottom;
     u32 repeat = 0;
 
-    defocus_emit_alpha_test_texture_state(DefocusTexturePage(2), 1, 1);
+    (void)packet;
     color = (u8 *)&layer->parameters[1];
+    if (layer->parameters[0] == 0 || color[3] == 0) {
+        return;
+    }
+    defocus_emit_alpha_test_texture_state(DefocusTexturePage(2), 1, 1);
     /* PORT: one pass that moves or widens the rectangle is a soft copy like type 01's. */
     if (x2_frame_soft_copies() > 1 && layer->parameters[0] == 1 &&
         (layer->parameters[2] != 0 || layer->parameters[3] != 0 || layer->parameters[2] + layer->parameters[4] != 0 ||
@@ -874,14 +944,34 @@ void x2_DefocusMainType03(DefocusLayer *layer, XglPacket *packet) {
     top = (layer->parameters[3] << 4) + DEFOCUS_SCREEN_Y_BIAS;
     bottom = layer->parameters[3] + layer->parameters[5];
     bottom = (bottom << 4) + DEFOCUS_SCREEN_Y_END;
-    if (layer->parameters[0] != 0) {
+    if (defocusWorkFeatheredMask) {
+        ZrFrame *frame = x2_frame_current();
+        Zr2dVertex corners[2];
+        ZrState state;
+        const u32 rgba = defocus_rgba(color[0], color[1], color[2], 0x40);
+
+        if (frame == NULL || !defocus_state(&state, 1)) {
+            return;
+        }
+        state.blend = ZR_BLEND_NORMAL;
+        state.fixed_alpha = 0x80;
+        state.color_mask = ZR_WRITE_RGB;
+        zr_2d_set_state(frame, &state);
         do {
             repeat++;
-            defocus_emit_textured_sprite(color[0], color[1], color[2], color[3], 0, 0, left, top, 0xffffffff,
-                                         DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED, right, bottom,
-                                         0xffffffff);
+            defocus_vertex(&corners[0], left, top, 0xffffffffu, rgba, 0, 0);
+            defocus_vertex(&corners[1], right, bottom, 0xffffffffu, rgba, DEFOCUS_SCREEN_WIDTH_FIXED,
+                           DEFOCUS_SCREEN_HEIGHT_FIXED);
+            zr_2d_sprite(frame, corners);
         } while (repeat < (u32)layer->parameters[0]);
+        return;
     }
+    do {
+        repeat++;
+        defocus_emit_textured_sprite(color[0], color[1], color[2], color[3], 0, 0, left, top, 0xffffffff,
+                                     DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED, right, bottom,
+                                     0xffffffff);
+    } while (repeat < (u32)layer->parameters[0]);
 }
 
 void x2_DefocusMainType05(DefocusLayer *layer, XglPacket *packet) {

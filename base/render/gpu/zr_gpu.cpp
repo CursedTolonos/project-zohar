@@ -84,7 +84,8 @@ struct DrawUniform {
      *   packed0[2]: layer 1 fog_r(0..7), fog_g(8..15), fog_b(16..23), fix(24..31)
      *   packed0[3]: layer 2 tfx(0..1), tcc(2), alpha_test(3..5), textured(6..7), alpha_ref(8..15),
      *               fog_enable(16), premultiply(17..18), integer_color(19), blend(20..21), write_alpha(22)
-     *   packed1[0]: layer 2 fog_r(0..7), fog_g(8..15), fog_b(16..23), fix(24..31) */
+     *   packed1[0]: layer 2 fog_r(0..7), fog_g(8..15), fog_b(16..23), fix(24..31)
+     *   packed1[1]: depth_feather flags (bits 0..1 mode, bits 2..3 alpha override) */
     uint32_t packed0[4];
     uint32_t packed1[4];
 };
@@ -1327,10 +1328,16 @@ std::string soft_particle_tail(int group) {
            "@group(" + g + ") @binding(1) var soft_depth: texture_2d<f32>;\n\n"
            "@fragment\n"
            "fn fs_main_soft(in: VertexOut) -> @location(0) vec4f {\n"
-           "    let fade = soft_particle_fade(soft_depth, soft_params, in.position.xy, in.position.z);\n"
+           "    let df = draw_depth_feather();\n"
+           "    let df_mode = df & 3u;\n"
+           "    let fade = soft_depth_feather(soft_depth, soft_params, in.position.xy, in.position.z, df_mode);\n"
+           "    if (df_mode == 3u) {\n"
+           "        return vec4f(0.0, 0.0, 0.0, 1.0 - fade);\n"
+           "    }\n"
+           "    let df_alpha = (df >> 2u) & 3u;\n"
            "    let fw = draw_flags_w();\n"
            "    let tex_flag = draw_textured();\n"
-           "    if ((draw.light.y & 3u) != 0u && (fw & 3u) == 0u) {\n"
+           "    if (df_alpha == 0u && (draw.light.y & 3u) != 0u && (fw & 3u) == 0u) {\n"
            "        let texel = texel_of(in.uv, in.position.w);\n"
            "        var texel2 = vec4f(0.0);\n"
            "        if (SECOND_LAYER && draw_second_textured() != 0u) {\n"
@@ -1386,7 +1393,11 @@ std::string soft_particle_tail(int group) {
            "        return finish_shaded(in, LayeredStage(layer.rgb, faded_alpha, faded_alpha, texel2), vec3f(1.0), vec3f(1.0));\n"
            "    } else {\n"
            "        var color = draw_color(in);\n"
-           "        if ((fw & 3u) != 0u) {\n"
+           "        if (df_alpha == 1u) {\n"
+           "            color = vec4f(color.rgb, clamp(draw_fix() * fade, 0.0, 1.0));\n"
+           "        } else if (df_alpha == 2u) {\n"
+           "            color = vec4f(color.rgb, fade);\n"
+           "        } else if ((fw & 3u) != 0u) {\n"
            "            color = vec4f(color.rgb * fade, color.a);\n"
            "        } else if ((draw.light.y & 8u) == 0u) {\n"
            "            color = vec4f(color.rgb, color.a * fade);\n"
@@ -6715,6 +6726,7 @@ void record_draw(ZrGpuDevice *d, ZrGpuPipeline *p, ZrGpuTexture *texture, int sa
     }
     /* The share of the reflection strip (low byte) and packed contact ID (high 16 bits). */
     u.light[3] = static_cast<uint32_t>(params->reflect) | (static_cast<uint32_t>(params->contact) << 16);
+    u.packed1[1] = params->depth_feather;
     if (p->second) {
         const auto &s = params->second;
         /* The layer's texture, with the bias of point sampling as for the first layer's. */
@@ -6829,7 +6841,10 @@ void record_draw(ZrGpuDevice *d, ZrGpuPipeline *p, ZrGpuTexture *texture, int sa
      * and the others the plan's, each draw leaving out the other's pixels (blend_part of
      * draw.wgsl), where the alpha can reach above 128 at all. */
     const bool by_fix = p->desc.blend_c % 4 == ZR_SEL_FIX;
-    if (by_fix ? params->fix <= 128 : draw_alpha_high(d, texture, params, indexed, first, count, vertex_buffer) <= 128.25) {
+    const bool feather_alpha_override = p->soft_particle && ((params->depth_feather >> 2) & 3u) != 0u;
+    if (feather_alpha_override ||
+        (by_fix ? params->fix <= 128
+                : draw_alpha_high(d, texture, params, indexed, first, count, vertex_buffer) <= 128.25)) {
         if (params->alpha_test == ZR_ATEST_ALWAYS && !params->alpha_test_invert && p->desc.view == ZR_GPU_VIEW_NONE) {
             if (!p->kept_all)
                 p->kept_all = create_pipeline(d, p->desc, nullptr, 0, false);

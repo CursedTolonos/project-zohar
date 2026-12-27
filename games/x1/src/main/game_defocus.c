@@ -89,6 +89,9 @@ static int sFlipWriteBack;
 /* The flip buffer holds the picture of the frame before (a type 9 layer wrote it back at the
  * end of that frame, and no layer of this frame has copied a picture into it since). */
 static int sFlipHoldsLast;
+/* Whether the flip buffer currently holds a feathered foreground alpha mask written by type 02
+ * this frame (so type 03 should blend with modulated alpha instead of fixed alpha). */
+static int sFlipFeatheredMask;
 /*
  * The picture of the frame before, which source 1 reads, and the flip buffer while a type 9
  * layer writes the picture back into it. The original drew it over the new picture once per
@@ -293,6 +296,7 @@ static void defocus_soft_copy(DefocusLayer *layer, ZrFrame *frame, int copies, i
     if (slot < 0) {
         return;
     }
+    zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_FAR);
     for (piece = 1; piece <= copies; piece++) {
         ZrState state;
 
@@ -305,6 +309,7 @@ static void defocus_soft_copy(DefocusLayer *layer, ZrFrame *frame, int copies, i
                        DEFOCUS_SCREEN_Y_END + zr_soft_copy_step(bottom * 16, 16, copies, piece),
                        DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED, layer->parameters[2], color);
     }
+    zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
 }
 
 /*
@@ -348,11 +353,29 @@ static void DefocusMainType01(DefocusLayer *layer, ZrFrame *frame) {
         defocus_state(&state, ZR_BLEND_NORMAL, 0x80);
         defocus_texture(&state, slot, 0, 1);
         zr_2d_set_state(frame, &state);
+        zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_FAR);
         defocus_sprite(frame, (layer->parameters[4] << 4) + DEFOCUS_SCREEN_X_BIAS,
                        (layer->parameters[5] << 4) + DEFOCUS_SCREEN_Y_BIAS, 0, 0, (right << 4) + DEFOCUS_SCREEN_X_END,
                        (bottom << 4) + DEFOCUS_SCREEN_Y_END, DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED,
                        layer->parameters[2], color);
+        zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
     } while (repeat < (u32)layer->parameters[1]);
+}
+
+/* Whether any active layer after `layer` is type 07 (radial zoom reads FLIP RGB with tcc = 0 and
+ * relies on type 02 clearing masked pixels to black RGB). */
+static int defocus_has_later_type07(const DefocusLayer *layer) {
+    int index;
+
+    if (layer < x1_GameDefocusParam || layer >= x1_GameDefocusParam + DEFOCUS_LAYER_COUNT) {
+        return 1;
+    }
+    for (index = (int)(layer - x1_GameDefocusParam) + 1; index < DEFOCUS_LAYER_COUNT; index++) {
+        if (x1_GameDefocusParam[index].type == 7) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /*
@@ -390,15 +413,26 @@ static void DefocusMainType02(DefocusLayer *layer, ZrFrame *frame) {
     x1_screen_vertex(&corners[1], DEFOCUS_SCREEN_X_END, DEFOCUS_SCREEN_Y_END, 0, opaque, 0.0f, 0.0f);
     zr_2d_sprite(frame, corners);
 
+    sFlipFeatheredMask = 0;
     if (tint_depth != 0) {
+        const int feather = zr_frame_soft_copies(frame) > 1 && tint_depth > 16 && !defocus_has_later_type07(layer);
+
         zr_state_default(&state);
         state.depth_test = ZR_DEPTH_GREATER;
         state.depth_write = 0;
         state.area_scaled = 1;
+        if (feather) {
+            state.color_mask = ZR_WRITE_A;
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_FAR_MASK);
+            sFlipFeatheredMask = 1;
+        }
         zr_2d_set_state(frame, &state);
         x1_screen_vertex(&corners[0], DEFOCUS_SCREEN_X_BIAS, DEFOCUS_SCREEN_Y_BIAS, tint_depth, black, 0.0f, 0.0f);
         x1_screen_vertex(&corners[1], DEFOCUS_SCREEN_X_END, DEFOCUS_SCREEN_Y_END, tint_depth, black, 0.0f, 0.0f);
         zr_2d_sprite(frame, corners);
+        if (feather) {
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
+        }
     }
     zr_target_capture(frame, X1_FRAME_CAPTURE_FLIP);
     sFlipHoldsLast = 0;
@@ -437,8 +471,13 @@ static void DefocusMainType03(DefocusLayer *layer, ZrFrame *frame) {
     int copies;
     int piece;
     u32 repeat = 0;
+    u32 color;
 
     if (frame == NULL || layer->parameters[0] == 0) {
+        return;
+    }
+    color = (u32)layer->parameters[1];
+    if (((color >> 24) & 0xFFu) == 0u) {
         return;
     }
     right = layer->parameters[2] + layer->parameters[4];
@@ -449,18 +488,43 @@ static void DefocusMainType03(DefocusLayer *layer, ZrFrame *frame) {
     copies = x1_frame_soft_copies();
     if (copies > 1 && layer->parameters[0] == 1 &&
         (layer->parameters[2] != 0 || layer->parameters[3] != 0 || right != 0 || bottom != 0)) {
-        for (piece = 1; piece <= copies; piece++) {
-            state.fixed_alpha = (uint8_t)zr_soft_copy_alpha(0x40, copies, piece);
+        if (sFlipFeatheredMask) {
+            const u32 rgb = color & 0x00FFFFFFu;
+
+            state.blend = ZR_BLEND_NORMAL;
+            state.fixed_alpha = 0x80;
+            state.color_mask = ZR_WRITE_RGB;
             zr_2d_set_state(frame, &state);
-            defocus_sprite(frame,
-                           DEFOCUS_SCREEN_X_BIAS + zr_soft_copy_step(layer->parameters[2] * 16, 16, copies, piece),
-                           DEFOCUS_SCREEN_Y_BIAS + zr_soft_copy_step(layer->parameters[3] * 16, 16, copies, piece), 0, 0,
-                           DEFOCUS_SCREEN_X_END + zr_soft_copy_step(right * 16, 16, copies, piece),
-                           DEFOCUS_SCREEN_Y_END + zr_soft_copy_step(bottom * 16, 16, copies, piece),
-                           DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED, DEFOCUS_DEPTH_NEAREST,
-                           (u32)layer->parameters[1]);
+            for (piece = 1; piece <= copies; piece++) {
+                const u32 piece_color = rgb | ((u32)zr_soft_copy_alpha(0x40, copies, piece) << 24);
+
+                defocus_sprite(frame,
+                               DEFOCUS_SCREEN_X_BIAS + zr_soft_copy_step(layer->parameters[2] * 16, 16, copies, piece),
+                               DEFOCUS_SCREEN_Y_BIAS + zr_soft_copy_step(layer->parameters[3] * 16, 16, copies, piece),
+                               0, 0, DEFOCUS_SCREEN_X_END + zr_soft_copy_step(right * 16, 16, copies, piece),
+                               DEFOCUS_SCREEN_Y_END + zr_soft_copy_step(bottom * 16, 16, copies, piece),
+                               DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED, DEFOCUS_DEPTH_NEAREST,
+                               piece_color);
+            }
+        } else {
+            for (piece = 1; piece <= copies; piece++) {
+                state.fixed_alpha = zr_soft_copy_alpha(0x40, copies, piece);
+                zr_2d_set_state(frame, &state);
+                defocus_sprite(frame,
+                               DEFOCUS_SCREEN_X_BIAS + zr_soft_copy_step(layer->parameters[2] * 16, 16, copies, piece),
+                               DEFOCUS_SCREEN_Y_BIAS + zr_soft_copy_step(layer->parameters[3] * 16, 16, copies, piece),
+                               0, 0, DEFOCUS_SCREEN_X_END + zr_soft_copy_step(right * 16, 16, copies, piece),
+                               DEFOCUS_SCREEN_Y_END + zr_soft_copy_step(bottom * 16, 16, copies, piece),
+                               DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED, DEFOCUS_DEPTH_NEAREST, color);
+            }
         }
         return;
+    }
+    if (sFlipFeatheredMask) {
+        state.blend = ZR_BLEND_NORMAL;
+        state.fixed_alpha = 0x80;
+        state.color_mask = ZR_WRITE_RGB;
+        color = (color & 0x00FFFFFFu) | (0x40u << 24);
     }
     zr_2d_set_state(frame, &state);
     do {
@@ -468,7 +532,7 @@ static void DefocusMainType03(DefocusLayer *layer, ZrFrame *frame) {
         defocus_sprite(frame, (layer->parameters[2] << 4) + DEFOCUS_SCREEN_X_BIAS,
                        (layer->parameters[3] << 4) + DEFOCUS_SCREEN_Y_BIAS, 0, 0, (right << 4) + DEFOCUS_SCREEN_X_END,
                        (bottom << 4) + DEFOCUS_SCREEN_Y_END, DEFOCUS_SCREEN_WIDTH_FIXED, DEFOCUS_SCREEN_HEIGHT_FIXED,
-                       DEFOCUS_DEPTH_NEAREST, (u32)layer->parameters[1]);
+                       DEFOCUS_DEPTH_NEAREST, color);
     } while (repeat < (u32)layer->parameters[0]);
 }
 
@@ -897,6 +961,7 @@ static void DefocusMainType10(DefocusLayer *layer, ZrFrame *frame) {
             zr_target_capture(frame, X1_FRAME_CAPTURE_FLIP);
         }
         sFlipHoldsLast = 0;
+        sFlipFeatheredMask = 0;
         layer->parameters[5] = DEFOCUS_COLOR_NEUTRAL;
         layer->state = 1;
         layer->parameters[6] = 0;
@@ -1055,6 +1120,7 @@ static void DefocusMainPass(XglPacket *packet) {
     /* The flip buffer holds the frame before when that frame wrote it back at its end. */
     sFlipHoldsLast = sFlipWriteBack && sLastCaptureFlip + 1 == x1_frame_flips();
     sFlipWriteBack = 0;
+    sFlipFeatheredMask = 0;
     remaining = DEFOCUS_LAYER_COUNT - 1;
     do {
         type = layer->type;
@@ -1104,6 +1170,7 @@ static void DefocusMainPass(XglPacket *packet) {
         sLastCaptureFlip = x1_frame_flips();
         if (sFlipWriteBack) {
             zr_target_capture(frame, X1_FRAME_CAPTURE_FLIP);
+            sFlipFeatheredMask = 0;
         }
     }
 }

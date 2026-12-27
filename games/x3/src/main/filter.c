@@ -3003,6 +3003,9 @@ void x3_filterDofDraw(FrameDrawParams *frameParams) {
     x3_xglPacketSendFixedHeader();
     x3_drawEnvSetLarge();
     if (enabled != 0) {
+        const int feather = x3_frame_soft_copies() > 1;
+        ZrFrame *frame = x3_frame_current();
+
         x3_drawRectOnPageNoFba(x3_gRenderStateBlock.work_buffer_base, 0, 0, 0x200, 0x1C0);
         x3_drawRectOnPageDepth(x3_gRenderStateBlock.work_buffer_base, focusDepth, 0, 0, 0x200, 0x1C0);
         for (i = 0; i < count; i++) {
@@ -3010,12 +3013,23 @@ void x3_filterDofDraw(FrameDrawParams *frameParams) {
             drawRecordFill(enabledShrinkRecord, 0x80, 3, 0x200, 0x1C0, 0x100, 0xE0);
             x3_drawEnvSendWorkFrameArea();
             gDrawArea.test = 0x34000;
+            if (feather) {
+                gDrawArea.flags.pageOffset = focusDepth;
+            }
             enabledExpandRecord = x3_drawEnvGetRecord();
             drawRecordFill(enabledExpandRecord, alpha, 0, 0x100, 0xE0, 0x200, 0x1C0);
+            if (feather) {
+                zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_NEAR);
+            }
             x3_drawEnvSendFrameWorkInsetArea();
+            if (feather) {
+                zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
+            }
             gDrawArea.test = 0x30000;
         }
     } else if (count > 0) {
+        ZrFrame *frame = x3_frame_current();
+
         for (i = count; i != 0; i--) {
             shrinkRecord = x3_drawEnvGetRecord();
             drawRecordFill(shrinkRecord, 0x81, 3, 0x200, 0x1C0, 0x100, 0xE0);
@@ -3024,7 +3038,9 @@ void x3_filterDofDraw(FrameDrawParams *frameParams) {
             gDrawArea.flags.pageOffset = focusDepth;
             expandRecord = x3_drawEnvGetRecord();
             drawRecordFill(expandRecord, alpha, 0, 0x100, 0xE0, 0x200, 0x1C0);
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_FAR);
             x3_drawEnvSendFrameWorkInsetArea();
+            zr_frame_set_depth_feather(frame, ZR_DEPTH_FEATHER_OFF);
             gDrawArea.test = 0x30000;
         }
     }
@@ -5187,8 +5203,10 @@ void x3_filterScreenBlurDraw(FocusBlurParams *blurParams, XglPacket *packet) {
     case 2: x3_pageDrawBlendMode(&draw, 2, alpha); break;
     default: x3_pageDrawBlendMode(&draw, 0, alpha); break;
     }
+    zr_frame_set_depth_feather(x3_frame_current(), depthTest ? ZR_DEPTH_FEATHER_NEAR : ZR_DEPTH_FEATHER_FAR);
     x3_pageDrawSprite(&draw, BLUR_WINDOW_LEFT_X(win), BLUR_WINDOW_TOP_Y(win), BLUR_WINDOW_RIGHT_X(win),
                       BLUR_WINDOW_BOTTOM_Y(win), 0, 0, 256 * 16, 224 * 16, depth, DRAW_RGBA_NEUTRAL);
+    zr_frame_set_depth_feather(x3_frame_current(), ZR_DEPTH_FEATHER_OFF);
     x3_pageDone();
 }
 
@@ -6001,7 +6019,13 @@ void x3_filterDof2Draw(ScreenEffectArgs *effect) {
         gDrawArea.flags.pageOffset = pageOffset;
     }
     drawEnvPush(128, 3, 0, 0, WAVE_CELL, SCREEN_HEIGHT, 0, 0, WAVE_CELL, SCREEN_HEIGHT);
+    if (!wholeFrame) {
+        zr_frame_set_depth_feather(x3_frame_current(), ZR_DEPTH_FEATHER_FAR);
+    }
     x3_drawEnvSendWorkDisplayArea();
+    if (!wholeFrame) {
+        zr_frame_set_depth_feather(x3_frame_current(), ZR_DEPTH_FEATHER_OFF);
+    }
     gDrawArea.test = DRAW_TEST_ZALWAYS;
 }
 

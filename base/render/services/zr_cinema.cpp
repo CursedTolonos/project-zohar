@@ -313,7 +313,7 @@ bool apply(ZrGpuDevice *gpu, State *s, const Inputs &in) {
     bool dof_ran = false;
     int dof_hw = 0, dof_hh = 0;
     const int dof_div = h > 1620 ? 4 : (h > 1080 ? 3 : 2);
-    float dof_max_coc = 0.0f, dof_aperture = 0.0f;
+    float dof_max_coc = 0.0f, dof_aperture = 0.0f, dof_res_scale = 1.0f;
     float dof_uv_bounds[4] = {};
 
     /* ---- 1. Depth of Field Bokeh HDR (#8) ---- */
@@ -382,6 +382,7 @@ bool apply(ZrGpuDevice *gpu, State *s, const Inputs &in) {
                 cp[8] = max_coc;
                 cp[9] = aperture;
                 cp[10] = static_cast<float>(dof_div);
+                cp[11] = res_scale;
                 ZrGpuTexture *c_tex[4] = {in.target, in.depth, s->dof_focus[curr_f], coc};
                 zr_gpu_image_compute_dispatch(gpu, s->cs_dof_coc, c_tex, cp, sizeof(cp), groups_of(hw, 16),
                                               groups_of(hh, 16), 1);
@@ -389,14 +390,28 @@ bool apply(ZrGpuDevice *gpu, State *s, const Inputs &in) {
                 /* Physical circular bokeh gather (UV bounds inset to valid coc_tex centers). */
                 const float inv_ddiv = 1.0f / static_cast<float>(dof_div);
                 const float half_cell = 0.5f * static_cast<float>(dof_div);
-                const int q_min_x =
-                    std::clamp(static_cast<int>(std::ceil((region[0] - half_cell) * inv_ddiv)), 0, hw - 1);
-                const int q_min_y =
-                    std::clamp(static_cast<int>(std::ceil((region[1] - half_cell) * inv_ddiv)), 0, hh - 1);
-                const int q_max_x =
+                int q_min_x = std::clamp(static_cast<int>(std::ceil((region[0] - half_cell) * inv_ddiv)), 0, hw - 1);
+                int q_min_y = std::clamp(static_cast<int>(std::ceil((region[1] - half_cell) * inv_ddiv)), 0, hh - 1);
+                while (q_min_x > 0 && static_cast<float>((q_min_x - 1) * dof_div) + half_cell >= region[0])
+                    q_min_x--;
+                while (q_min_x < hw - 1 && static_cast<float>(q_min_x * dof_div) + half_cell < region[0])
+                    q_min_x++;
+                while (q_min_y > 0 && static_cast<float>((q_min_y - 1) * dof_div) + half_cell >= region[1])
+                    q_min_y--;
+                while (q_min_y < hh - 1 && static_cast<float>(q_min_y * dof_div) + half_cell < region[1])
+                    q_min_y++;
+                int q_max_x =
                     std::clamp(static_cast<int>(std::floor((region[2] - half_cell) * inv_ddiv)), q_min_x, hw - 1);
-                const int q_max_y =
+                int q_max_y =
                     std::clamp(static_cast<int>(std::floor((region[3] - half_cell) * inv_ddiv)), q_min_y, hh - 1);
+                while (q_max_x < hw - 1 && static_cast<float>((q_max_x + 1) * dof_div) + half_cell <= region[2])
+                    q_max_x++;
+                while (q_max_x > q_min_x && static_cast<float>(q_max_x * dof_div) + half_cell > region[2])
+                    q_max_x--;
+                while (q_max_y < hh - 1 && static_cast<float>((q_max_y + 1) * dof_div) + half_cell <= region[3])
+                    q_max_y++;
+                while (q_max_y > q_min_y && static_cast<float>(q_max_y * dof_div) + half_cell > region[3])
+                    q_max_y--;
                 const float inv_hw = 1.0f / static_cast<float>(hw);
                 const float inv_hh = 1.0f / static_cast<float>(hh);
                 dof_uv_bounds[0] = (static_cast<float>(q_min_x) + 0.5f) * inv_hw;
@@ -412,6 +427,7 @@ bool apply(ZrGpuDevice *gpu, State *s, const Inputs &in) {
                 bp[5] = dof_uv_bounds[1];
                 bp[6] = dof_uv_bounds[2];
                 bp[7] = dof_uv_bounds[3];
+                bp[8] = res_scale;
                 ZrGpuTexture *b_tex[3] = {coc, s->dof_focus[curr_f], bokeh};
                 zr_gpu_image_compute_dispatch(gpu, s->cs_dof_bokeh, b_tex, bp, sizeof(bp), groups_of(hw, 16),
                                               groups_of(hh, 16), 1);
@@ -421,6 +437,7 @@ bool apply(ZrGpuDevice *gpu, State *s, const Inputs &in) {
                 dof_hh = hh;
                 dof_max_coc = max_coc;
                 dof_aperture = aperture;
+                dof_res_scale = res_scale;
             }
         }
     }
@@ -542,6 +559,7 @@ bool apply(ZrGpuDevice *gpu, State *s, const Inputs &in) {
                 fp[11] = static_cast<float>(flags);
                 fp[12] = static_cast<float>(tm_mode);
                 fp[13] = in.hdr_display ? std::clamp(in.hdr_peak_ratio, 1.0f, 8.0f) : 1.0f;
+                fp[14] = dof_res_scale;
                 fp[16] = dof_uv_bounds[0];
                 fp[17] = dof_uv_bounds[1];
                 fp[18] = dof_uv_bounds[2];

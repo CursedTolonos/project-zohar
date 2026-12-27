@@ -1,0 +1,13 @@
+zohar-flash (Ruffle Flash player bridge)
+
+Upstream Ruffle repository: https://github.com/ruffle-rs/ruffle
+Pinned commit: df4e469f0ef70d9001729c8e6141436804961e83 (version 0.8.0)
+License: MIT OR Apache-2.0 (see LICENSE-MIT.txt and LICENSE-APACHE.txt)
+
+MP3 audio decoding uses Symphonia 0.5.5 (MPL-2.0, see LICENSE-MPL-2.0.txt):
+  https://github.com/pdeljanov/Symphonia
+
+Bridge crate source: third_party/zohar_flash/ (in this repository)
+Build script: tools/build/build_flash.sh
+Pinned Cargo lockfile: third_party/zohar_flash/Cargo.lock
+Pinned Rust toolchain: third_party/zohar_flash/rust-toolchain.toml

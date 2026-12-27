@@ -7,6 +7,8 @@
 #include "conversion.h"
 #include "debug_wiring.h"
 #include "disc_choice.h"
+#include "flash_library.h"
+#include "flash_module.h"
 #include "game_files.h"
 #include "problem_report.h"
 #include "audio_options.h"
@@ -192,6 +194,47 @@ struct SetupScreen {
     SetupCheck check;
 };
 
+/* A Missing Year: Flash (.swf) library import and dialog state on the main screen. */
+enum AmyView { AMY_VIEW_SETUP = 0, AMY_VIEW_DATA, AMY_VIEW_DELETE };
+enum AmyButton {
+    AMY_BUTTON_FOLDER = 1,
+    AMY_BUTTON_FILE,
+    AMY_BUTTON_PLAY,
+    AMY_BUTTON_OPEN_FOLDER,
+    AMY_BUTTON_ADD_FOLDER,
+    AMY_BUTTON_ADD_FILE,
+    AMY_BUTTON_DELETE,
+    AMY_BUTTON_DELETE_YES,
+    AMY_BUTTON_DELETE_NO,
+    AMY_BUTTON_CLOSE
+};
+struct AmyPick {
+    std::mutex mutex;
+    bool open = false;
+    bool ready = false;
+    bool replace = false;
+    std::string path;
+};
+struct AmyImport {
+    std::thread thread;
+    std::atomic<bool> running{false};
+    std::atomic<bool> cancel{false};
+    bool started = false; /* main-thread-only: running, or results not taken yet */
+    int status = Z_OK;
+    std::string error;
+    size_t imported_count = 0;
+};
+struct AmyState {
+    FlashLibrary library;
+    bool open = false;
+    AmyView view = AMY_VIEW_SETUP;
+    std::string message;
+    std::string good;
+    /* Heap-allocated so an async OS dialog callback never use-after-frees on launcher exit. */
+    AmyPick *pick = new AmyPick;
+    AmyImport import_job;
+};
+
 /* The picture of an episode's main screen (launcher_art.h), drawn in the background when the data are
  * there and the picture is missing or of an older recipe. A conversion draws it itself, in its dialog. */
 struct ArtJob {
@@ -223,6 +266,7 @@ struct Launcher {
     /* The game that plays now, in a process of its own. The launcher's window is hidden meanwhile, but not
      * for a game that lacks a disc: the one it waits for can be converted from here. */
     ZpProcess *session = nullptr;
+    bool session_is_flash = false;
     uint64_t session_ns = 0;     /* when it was started */
     bool hide_for_game = false;  /* the window is to be hidden once the game's is there */
     bool hidden_for_game = false;
@@ -249,6 +293,7 @@ struct Launcher {
     /* The launcher's screens. Null only for an automatic conversion, when their files are missing. */
     LauncherHome *home = nullptr;
     SetupScreen setup;
+    AmyState amy;
     /* Heap-allocated so an async OS dialog callback never use-after-frees on launcher exit. */
     PathPick *path_pick = new PathPick;
     ProgramControls *controls = nullptr; /* only Window mode does something here */
@@ -326,6 +371,8 @@ bool read_data_state(Launcher *l, bool now) {
                 all.push_back({art_picture_path(folder, k), art_recipe(game, k)->shift, art_recipe(game, k)->keep});
         l->art.all.push_back(std::move(all));
     }
+    if (!l->amy.import_job.running.load())
+        l->amy.library = flash_scan_library(flash_default_data_dir());
     return true;
 }
 
@@ -346,7 +393,8 @@ void art_poll(Launcher *l) {
         a.thread.join();
         read_data_state(l, true);
     }
-    const bool other = l->session || l->play_requested || l->conversion.running.load() || l->automatic;
+    const bool other = l->session || l->play_requested || l->conversion.running.load() ||
+                       l->amy.import_job.running.load() || l->automatic;
     const char *waiting = other ? "a game or a conversion runs" : nullptr;
     if (waiting != a.waiting && !l->automatic) {
         zlog_write(l->log, ZLOG_INFO, "artwork: background drawing %s%s", waiting ? "waits: " : "goes on",
@@ -747,6 +795,8 @@ size_t open_game(const Launcher *l, const char *word) {
     return 0;
 }
 
+int slot_for_id(const std::string &id);
+
 /* The words of --launcher-open for pictures and tests, read before the first draw. open_screen follows those
  * that name a screen. */
 void apply_open_words(Launcher *l) {
@@ -762,6 +812,12 @@ void apply_open_words(Launcher *l) {
         l->test_click = std::sscanf(mouse.c_str(), "%fx%f", &l->test_mouse_x, &l->test_mouse_y) == 2;
     if (open_word(l->args.launcher_open, "pied_piper", nullptr))
         l->pied_piper_prompt = true;
+    if (open_word(l->args.launcher_open, "amy", nullptr)) {
+        l->amy.open = true;
+        l->amy.view = open_word(l->args.launcher_open, "data", nullptr) ? AMY_VIEW_DATA : AMY_VIEW_SETUP;
+        if (!open_word(l->args.launcher_open, "episode", nullptr))
+            l->open_episode = slot_for_id("amy");
+    }
     std::string room;
     if (open_word(l->args.launcher_open, "free", &room))
         l->setup.test_free = std::atoll(room.c_str());
@@ -1366,6 +1422,7 @@ int start_session(Launcher *l, const ZGameModule *game, bool wait) {
     int exit_code = 0;
     if (!wait) {
         l->session = zp_spawn_self_start(argv.data());
+        l->session_is_flash = false;
         l->session_ns = zp_time_ns();
         l->hide_for_game = false;
         for (size_t i = 0; l->session && !l->args.hidden && i < l->data.size(); i++)
@@ -1377,6 +1434,391 @@ int start_session(Launcher *l, const ZGameModule *game, bool wait) {
         return Z_EXIT_ERROR;
     zlog_write(l->log, ZLOG_INFO, "the session ended with reason %d", exit_code);
     return exit_code;
+}
+
+bool amy_pick_active(const Launcher *l) {
+    std::lock_guard<std::mutex> lock(l->amy.pick->mutex);
+    return l->amy.pick->open || l->amy.pick->ready;
+}
+
+bool amy_busy(const Launcher *l) {
+    return l->session != nullptr || l->play_requested || l->conversion.running.load() ||
+           l->mods.stage == MODS_STAGE_COPYING || l->amy.import_job.started || l->amy.import_job.running.load() ||
+           amy_pick_active(l);
+}
+
+/* Starts the Flash player session (zohar --flash) in a new process. */
+int start_flash_session(Launcher *l) {
+    if (amy_busy(l))
+        return Z_EXIT_ERROR;
+    if (!flash_module_available()) {
+        l->notice_title = ui_text("launcher.amy.title");
+        l->notice = ui_text("launcher.amy.no_module");
+        return Z_EXIT_ERROR;
+    }
+    if (l->settings.autosave)
+        settings_autosave_flush(l->settings.autosave);
+    std::vector<std::string> strings = {"--flash", flash_default_data_dir(), "--from-launcher"};
+    if (l->args.frame_limit > 0) {
+        strings.push_back("--frames");
+        strings.push_back(std::to_string(l->args.frame_limit));
+    }
+    if (l->args.hidden)
+        strings.push_back("--hidden");
+    if (!l->args.backend.empty()) {
+        strings.push_back("--backend");
+        strings.push_back(l->args.backend);
+    }
+    if (!l->args.data_dir.empty()) {
+        strings.push_back("--data-dir");
+        strings.push_back(l->args.data_dir);
+    }
+    for (const std::string &setting : l->args.settings) {
+        strings.push_back("--set");
+        strings.push_back(setting);
+    }
+    std::vector<const char *> argv;
+    for (const std::string &text : strings)
+        argv.push_back(text.c_str());
+    argv.push_back(nullptr);
+    l->play_game = nullptr;
+    l->session = zp_spawn_self_start(argv.data());
+    l->session_is_flash = l->session != nullptr;
+    l->session_ns = zp_time_ns();
+    l->hide_for_game = l->session && !l->args.hidden;
+    if (!l->session) {
+        l->notice_title = ui_text("launcher.start_failed.title");
+        l->notice = ui_text("launcher.start_failed");
+        return Z_EXIT_ERROR;
+    }
+    return Z_EXIT_QUIT;
+}
+
+/* ---- A Missing Year (Flash library setup and data dialogs) ---- */
+
+enum HomeSlotKind { HOME_SLOT_GAME = 0, HOME_SLOT_PIED_PIPER, HOME_SLOT_AMY };
+
+struct HomeSlot {
+    HomeSlotKind kind = HOME_SLOT_GAME;
+    std::string id;
+    int game_index = -1;
+};
+
+/* Release order on the main screen: Episode I, Episode II, Pied Piper, A Missing Year, Episode III. */
+std::vector<HomeSlot> home_slots() {
+    const std::vector<const ZGameModule *> &games = app_games();
+    std::vector<HomeSlot> slots;
+    auto push_game = [&](const char *id) {
+        for (size_t i = 0; i < games.size(); i++) {
+            if (std::strcmp(games[i]->id, id) == 0) {
+                slots.push_back({HOME_SLOT_GAME, games[i]->id, static_cast<int>(i)});
+                return;
+            }
+        }
+    };
+    push_game("x1");
+    push_game("x2");
+    slots.push_back({HOME_SLOT_PIED_PIPER, "pied_piper", -1});
+    slots.push_back({HOME_SLOT_AMY, "amy", -1});
+    push_game("x3");
+    for (size_t i = 0; i < games.size(); i++) {
+        bool already = false;
+        for (const HomeSlot &s : slots)
+            if (s.kind == HOME_SLOT_GAME && s.game_index == static_cast<int>(i))
+                already = true;
+        if (!already)
+            slots.push_back({HOME_SLOT_GAME, games[i]->id, static_cast<int>(i)});
+    }
+    return slots;
+}
+
+int slot_for_game(size_t game_index) {
+    const std::vector<HomeSlot> slots = home_slots();
+    for (size_t i = 0; i < slots.size(); i++)
+        if (slots[i].kind == HOME_SLOT_GAME && slots[i].game_index == static_cast<int>(game_index))
+            return static_cast<int>(i);
+    return 0;
+}
+
+int slot_for_id(const std::string &id) {
+    const std::vector<HomeSlot> slots = home_slots();
+    for (size_t i = 0; i < slots.size(); i++)
+        if (slots[i].id == id)
+            return static_cast<int>(i);
+    return 0;
+}
+
+void amy_refresh(Launcher *l) {
+    l->amy.library = flash_scan_library(flash_default_data_dir());
+}
+
+void amy_open(Launcher *l, AmyView view) {
+    amy_refresh(l);
+    l->amy.open = true;
+    l->amy.view = view;
+    l->amy.message.clear();
+    l->amy.good.clear();
+}
+
+void amy_pick_callback(void *user, const char *chosen) {
+    auto *p = static_cast<AmyPick *>(user);
+    std::lock_guard<std::mutex> lock(p->mutex);
+    p->path = chosen ? chosen : "";
+    p->ready = true;
+    p->open = false;
+}
+
+void amy_pick_folder(Launcher *l, bool replace) {
+    AmyPick *p = l->amy.pick;
+    {
+        std::lock_guard<std::mutex> lock(p->mutex);
+        if (p->open || p->ready)
+            return;
+        p->open = true;
+        p->ready = false;
+        p->replace = replace;
+        p->path.clear();
+    }
+    zp_open_folder_dialog(l->window, ui_text("launcher.amy.pick_folder_title"), amy_pick_callback, p);
+}
+
+void amy_pick_file(Launcher *l, bool replace) {
+    AmyPick *p = l->amy.pick;
+    {
+        std::lock_guard<std::mutex> lock(p->mutex);
+        if (p->open || p->ready)
+            return;
+        p->open = true;
+        p->ready = false;
+        p->replace = replace;
+        p->path.clear();
+    }
+    zp_open_file_dialog_filtered(l->window, ui_text("launcher.amy.pick_file_title"),
+                                 ui_text("launcher.amy.file_filter"), "swf;zip", amy_pick_callback, p);
+}
+
+void amy_start_import(Launcher *l, const std::string &source, bool replace) {
+    AmyImport &job = l->amy.import_job;
+    if (job.started || job.running.load())
+        return;
+    if (job.thread.joinable())
+        job.thread.join();
+    job.started = true;
+    job.cancel.store(false);
+    job.status = Z_OK;
+    job.error.clear();
+    job.imported_count = 0;
+    job.running.store(true);
+    const std::string dest = flash_default_data_dir();
+    job.thread = std::thread([&job, source, dest, replace]() {
+        zp_thread_set_name("flash import");
+        job.status = flash_import_source(
+            source, dest, replace, job.error, &job.imported_count,
+            [](void *u) { return static_cast<AmyImport *>(u)->cancel.load(); }, &job);
+        job.running.store(false);
+    });
+}
+
+bool amy_poll(Launcher *l) {
+    bool changed = false;
+    std::string picked;
+    bool replace = false;
+    {
+        std::lock_guard<std::mutex> lock(l->amy.pick->mutex);
+        if (l->amy.pick->ready) {
+            picked = std::move(l->amy.pick->path);
+            replace = l->amy.pick->replace;
+            l->amy.pick->ready = false;
+        }
+    }
+    if (!picked.empty()) {
+        l->amy.open = true;
+        if (l->home)
+            home_select(l->home, slot_for_id("amy"));
+        if (l->session != nullptr) {
+            l->amy.message = ui_text("launcher.setup.data_playing");
+            l->amy.good.clear();
+        } else {
+            l->amy.message.clear();
+            l->amy.good.clear();
+            amy_start_import(l, picked, replace);
+        }
+        changed = true;
+    }
+    AmyImport &job = l->amy.import_job;
+    if (job.started && !job.running.load()) {
+        if (job.thread.joinable())
+            job.thread.join();
+        job.started = false;
+        amy_refresh(l);
+        if (job.status == Z_OK && job.imported_count > 0) {
+            l->amy.message = l->amy.good = ui_format("launcher.amy.imported", {std::to_string(job.imported_count)});
+        } else if (job.error == "launcher.amy.err.cancelled") {
+            l->amy.message = ui_text("launcher.amy.err.cancelled");
+            l->amy.good.clear();
+        } else if (!job.error.empty()) {
+            l->amy.message = zstr_known(job.error.c_str())
+                                 ? std::string(ui_text(job.error.c_str()))
+                                 : ui_format("launcher.amy.import_failed", {job.error});
+            l->amy.good.clear();
+        } else {
+            l->amy.message = ui_text("launcher.amy.import_none");
+            l->amy.good.clear();
+        }
+        changed = true;
+    }
+    return changed;
+}
+
+std::string amy_status(const Launcher *l) {
+    if (l->session && l->session_is_flash)
+        return ui_text("launcher.amy.status_playing");
+    if (l->amy.library.entries.empty())
+        return ui_text("launcher.amy.status_empty");
+    return ui_format("launcher.amy.status_ready", {std::to_string(l->amy.library.entries.size())});
+}
+
+bool amy_dialog(Launcher *l, HomeDialog *d) {
+    if (!l->amy.open && !l->amy.import_job.started)
+        return false;
+    const auto button = [d](int id, const char *key) { d->buttons.push_back({id, ui_text(key)}); };
+    if (l->amy.import_job.started) {
+        d->title = ui_text("launcher.amy.title");
+        d->text = ui_text("launcher.amy.importing");
+        return true;
+    }
+    d->message = l->amy.message;
+    d->message_good = !l->amy.message.empty() && l->amy.message == l->amy.good;
+    const size_t count = l->amy.library.entries.size();
+    const bool ready = count > 0;
+    const bool locked =
+        l->session != nullptr || l->amy.import_job.started || l->amy.import_job.running.load() || amy_pick_active(l);
+    if (l->amy.view == AMY_VIEW_DELETE) {
+        d->title = ui_format("launcher.setup.delete_title", {ui_text("launcher.amy.title")});
+        d->text = ui_format("launcher.amy.delete_text", {size_text(l->amy.library.total_bytes)});
+        button(AMY_BUTTON_DELETE_NO, "launcher.setup.delete_no");
+        if (!locked)
+            button(AMY_BUTTON_DELETE_YES, "launcher.setup.delete_yes");
+        return true;
+    }
+    if (l->amy.view == AMY_VIEW_DATA) {
+        d->title = ui_format("launcher.setup.data", {ui_text("launcher.amy.title")});
+        d->text = ui_text("launcher.amy.data_text");
+        d->rows.push_back({ui_text("launcher.amy.chapters_row"), std::to_string(count), ready});
+        d->rows.push_back({ui_text("launcher.setup.save_to"), data_folder_display(flash_default_data_dir()), false});
+        d->rows.push_back({ui_text("launcher.setup.data_size"), size_text(l->amy.library.total_bytes), false});
+        if (d->message.empty() && l->session)
+            d->message = ui_text("launcher.setup.data_playing");
+        if (!locked) {
+            button(AMY_BUTTON_ADD_FOLDER, "launcher.amy.add_folder");
+            button(AMY_BUTTON_ADD_FILE, "launcher.amy.add_file");
+        }
+        button(AMY_BUTTON_OPEN_FOLDER, "launcher.amy.open_folder");
+        if (ready && !locked)
+            button(AMY_BUTTON_DELETE, "launcher.setup.data_delete");
+        button(AMY_BUTTON_CLOSE, "launcher.setup.close");
+        return true;
+    }
+    d->title = ui_text("launcher.amy.title");
+    d->text = ui_text(ready ? "launcher.amy.ready_text" : "launcher.amy.setup_text");
+    if (ready) {
+        d->rows.push_back({ui_text("launcher.amy.chapters_row"), std::to_string(count), true});
+        d->rows.push_back({ui_text("launcher.setup.data_size"), size_text(l->amy.library.total_bytes), false});
+        if (!amy_busy(l))
+            button(AMY_BUTTON_PLAY, "launcher.play");
+        if (!locked) {
+            button(AMY_BUTTON_ADD_FOLDER, "launcher.amy.add_folder");
+            button(AMY_BUTTON_ADD_FILE, "launcher.amy.add_file");
+        }
+    } else if (!locked) {
+        button(AMY_BUTTON_FOLDER, "launcher.amy.choose_folder");
+        button(AMY_BUTTON_FILE, "launcher.amy.choose_file");
+    }
+    button(AMY_BUTTON_CLOSE, "launcher.setup.close");
+    return true;
+}
+
+void amy_answer(Launcher *l, int choice) {
+    if (choice == HOME_DIALOG_NONE || l->amy.import_job.started)
+        return;
+    if (choice == HOME_DIALOG_BACK) {
+        if (l->amy.view == AMY_VIEW_DELETE) {
+            l->amy.view = AMY_VIEW_DATA;
+            l->amy.message.clear();
+            l->amy.good.clear();
+        } else {
+            l->amy.open = false;
+        }
+        return;
+    }
+    const bool locked =
+        l->session != nullptr || l->amy.import_job.started || l->amy.import_job.running.load() || amy_pick_active(l);
+    switch (choice) {
+    case AMY_BUTTON_CLOSE: l->amy.open = false; break;
+    case AMY_BUTTON_FOLDER:
+        if (!locked)
+            amy_pick_folder(l, true);
+        break;
+    case AMY_BUTTON_FILE:
+        if (!locked)
+            amy_pick_file(l, true);
+        break;
+    case AMY_BUTTON_ADD_FOLDER:
+        if (!locked)
+            amy_pick_folder(l, false);
+        break;
+    case AMY_BUTTON_ADD_FILE:
+        if (!locked)
+            amy_pick_file(l, false);
+        break;
+    case AMY_BUTTON_PLAY:
+        if (!amy_busy(l)) {
+            l->amy.open = false;
+            start_flash_session(l);
+        }
+        break;
+    case AMY_BUTTON_OPEN_FOLDER: {
+        const std::string dir = flash_default_data_dir();
+        std::error_code ec;
+        std::filesystem::create_directories(
+            std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(dir.data()), dir.size())), ec);
+        if (!zp_open_folder(dir.c_str())) {
+            l->amy.message = ui_text("launcher.mods.open_failed");
+            l->amy.good.clear();
+        }
+        break;
+    }
+    case AMY_BUTTON_DELETE:
+        if (!locked) {
+            l->amy.view = AMY_VIEW_DELETE;
+            l->amy.message.clear();
+            l->amy.good.clear();
+        }
+        break;
+    case AMY_BUTTON_DELETE_NO:
+        l->amy.view = AMY_VIEW_DATA;
+        l->amy.message.clear();
+        l->amy.good.clear();
+        break;
+    case AMY_BUTTON_DELETE_YES: {
+        if (locked)
+            break;
+        const std::string dir = flash_default_data_dir();
+        std::error_code ec;
+        std::filesystem::remove_all(
+            std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(dir.data()), dir.size())), ec);
+        amy_refresh(l);
+        l->amy.view = AMY_VIEW_DATA;
+        if (ec) {
+            l->amy.message = ui_format("launcher.setup.delete_failed", {dir});
+            l->amy.good.clear();
+        } else {
+            l->amy.message = l->amy.good = ui_text("launcher.setup.delete_done");
+        }
+        break;
+    }
+    default: break;
+    }
 }
 
 /* ---- Setting a game up from the main screen ----
@@ -2196,8 +2638,8 @@ void update_check_now(Launcher *l) {
 /* Whether another of the launcher's dialogs or screens is in front: the question of a check at the
  * start waits for it. */
 bool update_waits(Launcher *l) {
-    return l->pied_piper_prompt || saves_pick_active(&l->saves) || !l->notice.empty() ||
-           l->mods.stage != MODS_STAGE_IDLE || l->mods.failed || home_settings_shown(l->home) ||
+    return l->pied_piper_prompt || l->amy.open || l->amy.import_job.started || saves_pick_active(&l->saves) ||
+           !l->notice.empty() || l->mods.stage != MODS_STAGE_IDLE || l->mods.failed || home_settings_shown(l->home) ||
            home_account_asks(l->home) || home_mods(l->home) || l->setup.open;
 }
 
@@ -2274,37 +2716,51 @@ void home_frame(Launcher *l) {
     if (!home_resizing(l->home) && read_data_state(l, false))
         setup_look(l);
     const std::vector<const ZGameModule *> &games = app_games();
+    const std::vector<HomeSlot> slots = home_slots();
     std::vector<HomeEpisode> episodes;
-    for (size_t i = 0; i < games.size(); i++) {
-        const std::string subtitle_key = std::string("launcher.home.subtitle.") + games[i]->id;
-        const std::string subtitle = zstr_known(subtitle_key.c_str()) ? ui_text(subtitle_key.c_str()) : "";
+    episodes.reserve(slots.size());
+    for (const HomeSlot &slot : slots) {
         HomeEpisode episode;
-        episode.id = games[i]->id;
-        episode.title = games[i]->label;
-        episode.subtitle = subtitle;
-        episode.greyed = setup_step(l, i) == SETUP_NO_DISC;
-        if (i < l->art.pictures.size() && !l->art.pictures[i].empty()) {
-            episode.art = l->art.pictures[i];
-            episode.art_stamp = l->art.stamps[i];
-            episode.art_shift = art_recipe(games[i], l->art.shown[i])->shift;
-            episode.art_keep = art_recipe(games[i], l->art.shown[i])->keep;
-            episode.arts = l->art.all[i];
+        episode.id = slot.id;
+        episode.mods_game = slot.game_index;
+        if (slot.kind == HOME_SLOT_GAME) {
+            const size_t i = static_cast<size_t>(slot.game_index);
+            const std::string subtitle_key = std::string("launcher.home.subtitle.") + games[i]->id;
+            const std::string subtitle = zstr_known(subtitle_key.c_str()) ? ui_text(subtitle_key.c_str()) : "";
+            episode.title = games[i]->label;
+            episode.subtitle = subtitle;
+            episode.greyed = setup_step(l, i) == SETUP_NO_DISC;
+            if (i < l->art.pictures.size() && !l->art.pictures[i].empty()) {
+                episode.art = l->art.pictures[i];
+                episode.art_stamp = l->art.stamps[i];
+                episode.art_shift = art_recipe(games[i], l->art.shown[i])->shift;
+                episode.art_keep = art_recipe(games[i], l->art.shown[i])->keep;
+                episode.arts = l->art.all[i];
+            }
+        } else if (slot.kind == HOME_SLOT_PIED_PIPER) {
+            episode.title = ui_text("launcher.pied_piper.title");
+            episode.subtitle = ui_text("launcher.pied_piper.note");
+        } else if (slot.kind == HOME_SLOT_AMY) {
+            episode.title = ui_text("launcher.amy.title");
+            episode.greyed = l->amy.library.entries.empty();
         }
         episodes.push_back(std::move(episode));
     }
-    /* After the episodes, the fan recreation of Pied Piper: a link to its page, opened after a question. */
-    HomeEpisode pied_piper;
-    pied_piper.id = "pied_piper";
-    pied_piper.title = ui_text("launcher.pied_piper.title");
-    pied_piper.subtitle = ui_text("launcher.pied_piper.note");
-    episodes.push_back(std::move(pied_piper));
-    const int pied_piper_index = static_cast<int>(games.size());
     /* The bar at the bottom shows the state of the selected episode. */
     const int selected = home_selected(l->home);
-    const bool listed = selected >= 0 && selected < static_cast<int>(games.size());
-    const size_t index = listed ? static_cast<size_t>(selected) : 0;
-    home_update(l->home, episodes, listed ? setup_status(l, index) : std::string(),
-                listed && l->setup.bytes[index] > 0);
+    const HomeSlot *sel_slot =
+        (selected >= 0 && static_cast<size_t>(selected) < slots.size()) ? &slots[static_cast<size_t>(selected)] : nullptr;
+    std::string status_text;
+    bool has_data = false;
+    if (sel_slot && sel_slot->kind == HOME_SLOT_GAME) {
+        const size_t gi = static_cast<size_t>(sel_slot->game_index);
+        status_text = setup_status(l, gi);
+        has_data = l->setup.bytes[gi] > 0;
+    } else if (sel_slot && sel_slot->kind == HOME_SLOT_AMY) {
+        status_text = amy_status(l);
+        has_data = !l->amy.library.entries.empty();
+    }
+    home_update(l->home, episodes, status_text, has_data);
     if (l->open_episode >= 0) {
         home_select(l->home, l->open_episode);
         l->open_episode = -1;
@@ -2327,6 +2783,8 @@ void home_frame(Launcher *l) {
         }
         if (choice != HOME_DIALOG_NONE)
             l->pied_piper_prompt = false;
+    } else if (l->amy.open || l->amy.import_job.started) {
+        amy_answer(l, choice);
     } else if (saves_pick_active(&l->saves)) {
         if (saves_pick_answer(&l->saves, choice, l->window, saves_target(l)))
             home_reload_settings(l->home);
@@ -2355,19 +2813,35 @@ void home_frame(Launcher *l) {
         mods_request(l, shown);
     switch (home_take_action(l->home)) {
     case HOME_PLAY:
-        if (listed)
-            setup_press_play(l, index);
-        l->pied_piper_prompt = l->pied_piper_prompt || selected == pied_piper_index;
+        if (sel_slot && sel_slot->kind == HOME_SLOT_GAME)
+            setup_press_play(l, static_cast<size_t>(sel_slot->game_index));
+        else if (sel_slot && sel_slot->kind == HOME_SLOT_PIED_PIPER)
+            l->pied_piper_prompt = true;
+        else if (sel_slot && sel_slot->kind == HOME_SLOT_AMY) {
+            if (l->amy.library.entries.empty())
+                amy_open(l, AMY_VIEW_SETUP);
+            else if (!amy_busy(l))
+                start_flash_session(l);
+        }
         break;
     case HOME_EPISODE:
-        l->pied_piper_prompt = l->pied_piper_prompt || selected == pied_piper_index;
-        /* A click on a game that is not finished setting up (including a missing disc) opens its setup dialog. */
-        if (listed && (setup_step(l, index) != SETUP_READY || !setup_missing_discs(l, index).empty()))
-            setup_open(l, index);
+        if (sel_slot && sel_slot->kind == HOME_SLOT_PIED_PIPER) {
+            l->pied_piper_prompt = true;
+        } else if (sel_slot && sel_slot->kind == HOME_SLOT_AMY) {
+            if (l->amy.library.entries.empty())
+                amy_open(l, AMY_VIEW_SETUP);
+        } else if (sel_slot && sel_slot->kind == HOME_SLOT_GAME) {
+            const size_t gi = static_cast<size_t>(sel_slot->game_index);
+            /* A click on a game that is not finished setting up (including a missing disc) opens its setup dialog. */
+            if (setup_step(l, gi) != SETUP_READY || !setup_missing_discs(l, gi).empty())
+                setup_open(l, gi);
+        }
         break;
     case HOME_DATA:
-        if (listed)
-            setup_open_data(l, index);
+        if (sel_slot && sel_slot->kind == HOME_SLOT_GAME)
+            setup_open_data(l, static_cast<size_t>(sel_slot->game_index));
+        else if (sel_slot && sel_slot->kind == HOME_SLOT_AMY)
+            amy_open(l, AMY_VIEW_DATA);
         break;
     case HOME_QUIT: l->quit = true; break;
     case HOME_RESUME:
@@ -2387,6 +2861,8 @@ void home_frame(Launcher *l) {
         question.text = std::string(ui_text("launcher.pied_piper.modal_text")) + "\n" + kPiedPiperUrl;
         question.buttons = {{1, ui_text("launcher.pied_piper.accept")}, {2, ui_text("launcher.pied_piper.cancel")}};
         home_set_dialog(l->home, &question);
+    } else if (amy_dialog(l, &question)) {
+        home_set_dialog(l->home, &question);
     } else if (saves_pick_dialog(&l->saves, &question)) {
         home_set_dialog(l->home, &question);
     } else if (!l->notice.empty()) {
@@ -2401,7 +2877,7 @@ void home_frame(Launcher *l) {
     } else if (home_mods(l->home)) {
         home_set_dialog(l->home, nullptr);
     } else if (l->setup.open) {
-        home_select(l->home, static_cast<int>(l->setup.game));
+        home_select(l->home, slot_for_game(l->setup.game));
         const HomeDialog dialog = setup_dialog(l);
         home_set_dialog(l->home, &dialog);
     } else {
@@ -2461,6 +2937,7 @@ void redraw_held(void *user) {
     if (w == l->width && h == l->height && zp_time_ns() - l->drawn_ns < 1000000000ull / 60)
         return;
     setup_poll(l);
+    amy_poll(l);
     draw_frame(l);
     zr_context_finish(l->render);
 }
@@ -2547,10 +3024,13 @@ void hide_for_game(Launcher *l, bool focus_lost) {
         std::lock_guard<std::mutex> lock(l->saves.pick->mutex);
         picker_open = l->saves.pick->open;
     }
+    if (!picker_open)
+        picker_open = amy_pick_active(l);
     if (picker_open)
         return;
     l->hide_for_game = false;
-    if (l->conversion.running.load() || l->mods.stage == MODS_STAGE_COPYING || l->setup.check.started)
+    if (l->conversion.running.load() || l->mods.stage == MODS_STAGE_COPYING || l->setup.check.started ||
+        l->amy.import_job.started || l->amy.import_job.running.load())
         return;
     l->hidden_for_game = true;
     zp_window_hide(l->window);
@@ -2768,8 +3248,9 @@ int app_run_launcher(const AppArgs &args) {
             zp_message_box("Project Zohar", ui_text("launcher.no_screens"), true);
         l.quit = true;
     }
-    if (open_word(args.launcher_open, "episode", nullptr))
-        l.open_episode = static_cast<int>(open_game(&l, "episode")); /* episode=x2: for pictures */
+    std::string ep_id;
+    if (open_word(args.launcher_open, "episode", &ep_id))
+        l.open_episode = slot_for_id(ep_id); /* episode=x2, episode=amy, ...: for pictures and tests */
     if (l.home) {
         SettingsRows rows;
         rows.registry = l.settings.registry;
@@ -2813,6 +3294,8 @@ int app_run_launcher(const AppArgs &args) {
             zlog_write(l.log, ZLOG_INFO, "the session ended with reason %d", session_exit);
             zp_process_free(l.session);
             l.session = nullptr;
+            l.session_is_flash = false;
+            l.play_game = nullptr;
             /* The settings changed over the game. */
             settings_autosave_flush(l.settings.autosave);
             if (zcfg_refresh(l.settings.registry, l.settings.path.c_str()) == Z_OK && l.home && !home_capturing(l.home))
@@ -2822,7 +3305,8 @@ int app_run_launcher(const AppArgs &args) {
         }
         const bool home_moves = l.home && home_moving(l.home);
         bool busy = l.automatic || l.conversion.running.load() || l.play_requested ||
-                    l.mods.stage == MODS_STAGE_COPYING || l.setup.check.started || home_moves || update_busy(l.updater);
+                    l.mods.stage == MODS_STAGE_COPYING || l.setup.check.started || l.amy.import_job.started ||
+                    l.amy.import_job.running.load() || home_moves || update_busy(l.updater);
         if (l.hidden_for_game)
             zp_wait_event(kHiddenWaitNs);
         else if (!busy && settle == 0)
@@ -2865,6 +3349,8 @@ int app_run_launcher(const AppArgs &args) {
             settle = std::max(settle, kSettleFrames);
         }
         setup_poll(&l);
+        if (amy_poll(&l))
+            settle = std::max(settle, kSettleFrames);
         art_poll(&l);
         watch_memory(&l);
         /* Nothing is drawn while the window cannot be seen: it is minimised, or wholly covered. */
@@ -2933,6 +3419,9 @@ int app_run_launcher(const AppArgs &args) {
     update_destroy(l.updater);
     if (l.setup.check.thread.joinable())
         l.setup.check.thread.join();
+    l.amy.import_job.cancel.store(true);
+    if (l.amy.import_job.thread.joinable())
+        l.amy.import_job.thread.join();
     /* A game still playing goes on without the launcher. */
     if (l.session)
         zp_process_free(l.session);
@@ -2961,6 +3450,15 @@ int app_run_launcher(const AppArgs &args) {
         }
         if (!open)
             delete l.mods.dialog;
+    }
+    {
+        bool open = false;
+        {
+            std::lock_guard<std::mutex> lock(l.amy.pick->mutex);
+            open = l.amy.pick->open;
+        }
+        if (!open)
+            delete l.amy.pick;
     }
     saves_pick_destroy(&l.saves);
     if (!l.path_pick->option)

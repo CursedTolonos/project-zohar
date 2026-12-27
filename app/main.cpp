@@ -119,6 +119,9 @@ const char kHelp[] = "Usage: zohar [options]\n"
                      "Without --game the launcher opens.\n"
                      "\n"
                      "  --game ID              run the game ID (x1, x2, x3) instead of the launcher\n"
+                     "  --flash [PATH]         open the Flash player for a folder of .swf files or one .swf file\n"
+                     "                         (defaults to the Flash data folder)\n"
+                     "  --flash-file FILE      relative .swf path inside the --flash folder to open first\n"
                      "  --pack FILE            mount this main pack instead of the one in the data folder\n"
                      "  --start-unsupported    start the game from data of a release whose program the game's\n"
                      "                         code does not follow (a Japanese disc, for one), which is\n"
@@ -263,6 +266,12 @@ int main(int argc, char **argv) {
         auto value = [&]() -> const char * { return i + 1 < argc ? argv[++i] : ""; };
         if (!std::strcmp(argv[i], "--game"))
             args.game = value();
+        else if (!std::strcmp(argv[i], "--flash")) {
+            args.flash = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                args.flash_path = argv[++i];
+        } else if (!std::strcmp(argv[i], "--flash-file"))
+            args.flash_file = value();
         else if (!std::strcmp(argv[i], "--pack"))
             args.pack = value();
         else if (!std::strcmp(argv[i], "--start-unsupported"))
@@ -383,5 +392,7 @@ int main(int argc, char **argv) {
         } else
             std::fprintf(stderr, "unknown option '%s' is ignored, see --help\n", argv[i]);
     }
+    if (args.flash)
+        return app_run_flash_session(args);
     return args.game.empty() ? app_run_launcher(args) : app_run_session(args);
 }

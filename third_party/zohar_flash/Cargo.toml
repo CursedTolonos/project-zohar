@@ -1,0 +1,28 @@
+[package]
+name = "zohar_flash"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "zohar_flash"
+crate-type = ["cdylib"]
+
+[dependencies]
+async-channel = "2.5.0"
+encoding_rs = "0.8.35"
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"] }
+futures = "0.3.32"
+indexmap = "2.13.0"
+ruffle_core = { git = "https://github.com/ruffle-rs/ruffle", rev = "df4e469f0ef70d9001729c8e6141436804961e83", default-features = false, features = ["audio", "mp3", "lzma", "default_compatibility_rules"] }
+ruffle_render = { git = "https://github.com/ruffle-rs/ruffle", rev = "df4e469f0ef70d9001729c8e6141436804961e83", default-features = false }
+ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle", rev = "df4e469f0ef70d9001729c8e6141436804961e83", default-features = false }
+ruffle_video_software = { git = "https://github.com/ruffle-rs/ruffle", rev = "df4e469f0ef70d9001729c8e6141436804961e83", default-features = false, features = ["h263"] }
+url = "2.5.9"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

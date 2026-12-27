@@ -9,8 +9,8 @@ These rules keep the repository free of anything it must not hold and keep the l
 3. No code of the console's development kit and no other out-of-scope library in any form: no source, no headers, no assembly blobs, nothing derived from its binaries.
 4. No assembly from the original programs.
 5. No trademarked names in a program or in the file names of a release.
-6. No emulator code.
-7. Third-party code enters only under a permissive license (MIT, BSD, zlib, ISC, Apache-2.0 and similar). LGPL libraries may be used as separate shared libraries. Code under the GPL is never copied or adapted.
+6. No console emulator code. (The standalone `zohar-flash` shared module embeds the open-source Ruffle Flash Player runtime solely to play user-supplied `.swf` files.)
+7. Third-party code enters only under a permissive license (MIT, BSD, zlib, ISC, Apache-2.0 and similar). LGPL and MPL-2.0 libraries may be used as separate shared libraries (`SOURCE.txt` names the pinned source). Code under the GPL is never copied or adapted.
 8. No telemetry and no store integration. The only network requests are RetroAchievements' in the achievements module, while achievements are on, and the launcher's opt-in update check, which asks GitHub where the newest release is and sends nothing of the user's.
 9. Contributions are the contributor's own work under the project license.
 

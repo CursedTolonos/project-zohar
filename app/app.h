@@ -57,6 +57,9 @@ struct AppArgs {
      * and a file in place of GitHub for tests (--update-source). */
     bool no_update_check = false;
     std::string update_source;
+    bool flash = false;            /* run the Flash player session (--flash) instead of the launcher */
+    std::string flash_path;        /* folder or single .swf file for --flash, empty for default data/amy */
+    std::string flash_file;        /* relative .swf path inside flash_path to open first (--flash-file) */
 };
 
 /* The game modules linked into the program. */
@@ -70,5 +73,6 @@ std::string app_pack_path(const ZGameModule *game, const ZcfgRegistry *settings 
 
 int app_run_session(const AppArgs &args);
 int app_run_launcher(const AppArgs &args);
+int app_run_flash_session(const AppArgs &args);
 
 #endif

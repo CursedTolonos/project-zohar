@@ -107,6 +107,7 @@ const FontFile kFonts[] = {
     {"SairaSemiCondensed-Medium.ttf", "Saira", 500, false},
     {"SairaSemiCondensed-SemiBold.ttf", "Saira", 600, false},
     {"SairaSemiCondensed-Bold.ttf", "Saira", 700, false},
+    {"MPLUS1p-Regular.ttf", "MPLUS1p", 400, true},
 };
 
 const char *const kMenuIds[] = {"play", "settings", "mods", "achievements", "quit"};
@@ -388,9 +389,13 @@ void choose(LauncherHome *h, Rml::Element *item) {
             const std::string &id = item->GetId();
             if (id == "settings")
                 home_show_settings(h, launcher_settings_last_category(h->settings));
-            else if (id == "mods")
-                home_show_mods(h, std::max(0, h->selected));
-            else if (id == "achievements")
+            else if (id == "mods") {
+                int game = 0;
+                if (h->selected >= 0 && static_cast<size_t>(h->selected) < h->episodes.size() &&
+                    h->episodes[static_cast<size_t>(h->selected)].mods_game >= 0)
+                    game = h->episodes[static_cast<size_t>(h->selected)].mods_game;
+                home_show_mods(h, game);
+            } else if (id == "achievements")
                 home_show_achievements(h);
             else
                 h->action = id == "play" ? HOME_PLAY : HOME_QUIT;
@@ -922,9 +927,11 @@ void rebuild_list(LauncherHome *h) {
         item->SetClass("episode", true);
         item->SetClass("disabled", !e.selectable);
         item->SetClass("greyed", e.greyed);
-        item->SetInnerRML("<div class=\"rim\"/><div class=\"plate\"/><span class=\"episode-title\">" +
-                          Rml::StringUtilities::EncodeRml(e.title) + "</span><span class=\"episode-sub\">" +
-                          Rml::StringUtilities::EncodeRml(e.subtitle) + "</span>");
+        std::string rml = "<div class=\"rim\"/><div class=\"plate\"/><span class=\"episode-title\">" +
+                          Rml::StringUtilities::EncodeRml(e.title) + "</span>";
+        if (!e.subtitle.empty())
+            rml += "<span class=\"episode-sub\">" + Rml::StringUtilities::EncodeRml(e.subtitle) + "</span>";
+        item->SetInnerRML(rml);
         list->AppendChild(std::move(item));
     }
 }
@@ -1310,6 +1317,7 @@ void home_update(LauncherHome *h, const std::vector<HomeEpisode> &episodes, cons
     bool art_changed = false;
     for (size_t i = 0; i < episodes.size() && i < h->episodes.size(); i++) {
         HomeEpisode &e = h->episodes[i];
+        e.mods_game = episodes[i].mods_game;
         /* While the same pictures are drawn, the one the turn brought stays. */
         bool same = e.arts.size() == episodes[i].arts.size() && !e.art.empty();
         for (size_t k = 0; same && k < e.arts.size(); k++)

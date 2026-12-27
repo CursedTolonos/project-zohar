@@ -179,6 +179,7 @@ FetchContent_Declare(libchdr
     SOURCE_SUBDIR _none_)
 FetchContent_MakeAvailable(libchdr)
 set(WITH_LZMA_ASM OFF CACHE BOOL "" FORCE)
+set(MINIZ_ARCHIVE_APIS ON CACHE BOOL "" FORCE)
 set(MINIZ_DEFLATE_APIS ON CACHE BOOL "" FORCE)
 add_subdirectory("${libchdr_SOURCE_DIR}/deps/lzma-25.01" "${CMAKE_BINARY_DIR}/_deps/chdr-lzma" EXCLUDE_FROM_ALL)
 add_subdirectory("${libchdr_SOURCE_DIR}/deps/miniz-3.1.1" "${CMAKE_BINARY_DIR}/_deps/chdr-miniz" EXCLUDE_FROM_ALL)

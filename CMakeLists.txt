@@ -122,6 +122,7 @@ endif()
 
 include(cmake/Dependencies.cmake)
 include(cmake/FFmpeg.cmake)
+include(cmake/Flash.cmake)
 include(cmake/WindowsResource.cmake)
 
 add_subdirectory(base)

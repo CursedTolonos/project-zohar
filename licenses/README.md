@@ -1,7 +1,8 @@
 # Third-party components
 
 Every component is pinned by version and hash in `cmake/Dependencies.cmake`,
-`cmake/FFmpeg.cmake` and `tools/build/build_ffmpeg.sh`. Each folder here holds
+`cmake/FFmpeg.cmake`, `tools/build/build_ffmpeg.sh`, `cmake/Flash.cmake`,
+`tools/build/build_flash.sh` and `third_party/zohar_flash/Cargo.lock`. Each folder here holds
 the license and notice texts of one component, and the release archive carries
 these folders under `licenses/`. `tools/ci/legal_scan.py archive` checks that
 every folder is in the archive and that every shared library of the archive
@@ -31,7 +32,8 @@ beside the program.
 | `achievement-sounds` | The unlock sound, `ui/sounds/achievement_unlock.wav`: "Level Up 01" by rhodesmas, from freesound | the file as taken | CC BY 4.0 (`CREDITS.txt` in its folder) | Shipped as a file beside the program | zohar |
 | `freetype` | FreeType | 2.14.3 (VER-2-14-3, 0a0221a) | FreeType License (the FTL choice of its FTL or GPL-2.0 dual license). The BDF and PCF drivers, `fthash.c`, the bundled zlib and the HarfBuzz-derived autofit files under the notices in `NOTICES.txt` | Static library from the pinned source, inside RmlUi | zohar |
 | `aurora` | Aurora, its RmlUi WebGPU renderer (`lib/rmlui`) | main branch as read on 2026-12-07, not built | MIT | No code of it is built as is: `base/render/gpu/zr_gpu_styled.cpp` follows its approach and adapts its WGSL gradient and blur shaders | zohar |
-| `fonts` | Orbitron, Saira Semi Condensed, Questrial | Google Fonts releases | SIL Open Font License 1.1 | Font files in `ui/fonts/` beside the program, unmodified | zohar (launcher) |
+| `fonts` | Orbitron, Saira Semi Condensed, Questrial, M PLUS 1p | Google Fonts releases | SIL Open Font License 1.1 | Font files in `ui/fonts/` beside the program, unmodified | zohar (launcher, Flash player) |
+| `ruffle` | Ruffle: `ruffle_core`, `ruffle_render_wgpu`, `ruffle_video_software` | commit df4e469 | MIT or Apache-2.0. Its bundled Symphonia MP3 decoder is under MPL-2.0 (`LICENSE-MPL-2.0.txt`), with additional transitive crate license texts (`BSD-3-Clause`, `Unicode-3.0`, `ISC`, `Zlib`) in this folder; `CRATES.txt` lists every Rust crate and `SOURCE.txt` names the pinned commit and build script | Isolated shared library (`zohar-flash.dll`, `.so` or `.dylib`) beside the program, built by `tools/build/build_flash.sh` | zohar (Flash player) |
 
 Portions of this software are copyright © 2026 The FreeType Project
 (https://freetype.org). All rights reserved. (This is the credit the FreeType License asks for.)

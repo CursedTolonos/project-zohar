@@ -122,6 +122,14 @@ add_executable(test_update test_update.cpp)
 target_link_libraries(test_update PRIVATE zohar_update_core zohar_warnings)
 target_include_directories(test_update PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME test_update COMMAND test_update)
+# The Flash content library (SWF validation, natural sorting, ZIP import, zip-slip, state.toml).
+zohar_test(test_flash_library test_flash_library.cpp)
+target_link_libraries(test_flash_library PRIVATE zohar_flash_library miniz)
+# The isolated Flash player module (zohar-flash): skips (77) when zohar-flash is not built.
+zohar_test(test_flash_module test_flash_module.cpp ${PROJECT_SOURCE_DIR}/app/flash/flash_module.cpp)
+target_link_libraries(test_flash_module PRIVATE zohar_app_headers SDL3::SDL3)
+zohar_flash_copy_module(test_flash_module)
+set_tests_properties(test_flash_module PROPERTIES SKIP_RETURN_CODE 77)
 # The mod module: manifests, discovery, the active list, conflicts, mounting and the generated
 # layer with a small game of its own.
 zohar_test(test_zmod test_zmod.cpp)
@@ -348,15 +356,18 @@ if(Python3_FOUND)
                  -DCOMPONENT=${ZOHAR_PACKAGE_COMPONENT} -DSTRIP=${ZOHAR_PACKAGE_STRIP}
                  -P ${PROJECT_SOURCE_DIR}/cmake/PackageArchive.cmake)
         set_tests_properties(package_archive PROPERTIES FIXTURES_SETUP release_archive)
-        # A build with the movie decoding library must carry it, as every release does.
-        set(_archive_movies "")
+        # A build with the movie decoding library or the Flash player module must carry them, as every release does.
+        set(_archive_expect "")
         if(ZOHAR_HAVE_FFMPEG)
-            set(_archive_movies --expect-movies)
+            list(APPEND _archive_expect --expect-movies)
+        endif()
+        if(ZOHAR_HAVE_FLASH)
+            list(APPEND _archive_expect --expect-flash)
         endif()
         add_test(NAME legal_scan_archive COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/legal_scan.py archive
                  --repo ${PROJECT_SOURCE_DIR} --text ${PROJECT_SOURCE_DIR}/games/x1/text --text ${PROJECT_SOURCE_DIR}/games/x2/text
                  --text ${PROJECT_SOURCE_DIR}/games/x3/text
-                 --forbid-path ${CMAKE_BINARY_DIR} --forbid-path ${ZOHAR_DEP_CACHE} ${_archive_movies}
+                 --forbid-path ${CMAKE_BINARY_DIR} --forbid-path ${ZOHAR_DEP_CACHE} ${_archive_expect}
                  ${ZOHAR_PACKAGE_FILE})
         set_tests_properties(legal_scan_archive PROPERTIES FIXTURES_REQUIRED release_archive)
     endif()

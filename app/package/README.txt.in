@@ -31,6 +31,8 @@ Inside it, with <game> as x1, x2 or x3:
   data/<game>/render.zpk      pictures, fonts and models decoded for drawing
   data/<game>/render1.zpk     decoded disc 1 assets for x3 (render2.zpk for disc 2)
   data/<game>/saves/          your saves
+  data/amy/                   imported Flash (.swf) chapters for A Missing Year
+  data/saves/amy/             Flash saves and last-opened chapter state
   config/settings.toml        your settings (a setting you did not change is a comment)
 
 Portable use: an empty file named portable.txt beside the program makes the
@@ -71,6 +73,7 @@ copied into the program's slots with (using x1, x2 or x3):
 
   Linux, macOS   ./zohar              opens the launcher
                  ./zohar --game x1    starts Episode I at once (or x2, x3)
+                 ./zohar --flash      starts A Missing Year from imported .swf files
   Windows        zohar.exe            (the same options)
 
 Windows needs the Microsoft Visual C++ Redistributable (x64, version 2015 to
@@ -97,4 +100,7 @@ the folder of its component. The movie decoding library (FFmpeg) is under the
 GNU Lesser General Public License 2.1 or later and sits as separate shared
 libraries in lib/ (beside the program on Windows), where you may replace it
 with your own build. Where its source is and how it was built is written in
-licenses/ffmpeg/SOURCE.txt.
+licenses/ffmpeg/SOURCE.txt. The optional Flash player module (zohar-flash) uses
+Ruffle (MIT or Apache-2.0) and Symphonia (MPL-2.0) and sits as a separate
+shared library beside the program; its pinned commit and build script are named
+in licenses/ruffle/SOURCE.txt.

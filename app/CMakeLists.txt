@@ -11,6 +11,7 @@ target_include_directories(zohar_app_headers INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/convert
     ${CMAKE_CURRENT_SOURCE_DIR}/achievements
     ${CMAKE_CURRENT_SOURCE_DIR}/debug
+    ${CMAKE_CURRENT_SOURCE_DIR}/flash
     ${CMAKE_CURRENT_SOURCE_DIR}/launcher
     ${CMAKE_CURRENT_SOURCE_DIR}/mods
     ${CMAKE_CURRENT_SOURCE_DIR}/settings
@@ -21,6 +22,12 @@ target_include_directories(zohar_app_headers INTERFACE
 add_library(zohar_update_core STATIC update/update_core.cpp)
 target_include_directories(zohar_update_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/update)
 target_link_libraries(zohar_update_core PRIVATE zohar_warnings)
+
+# The Flash content library (flash/flash_library.h): validates .swf files, scans/sorts chapters,
+# imports from folders/ZIPs/files, and stores last-viewed state. Shared by zohar and its unit tests.
+add_library(zohar_flash_library STATIC flash/flash_library.cpp)
+target_include_directories(zohar_flash_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/flash)
+target_link_libraries(zohar_flash_library PUBLIC zohar_base PRIVATE miniz zohar_warnings)
 
 # The steps that convert any game's disc through its converter (conversion.h), shared by the
 # launcher, zconv and the tests. It knows no game: the converters are given to it.
@@ -62,6 +69,8 @@ add_executable(zohar
     debug/heap_trim.cpp
     debug/perf_stats.cpp
     debug/problem_report.cpp
+    flash/flash_module.cpp
+    flash/flash_session.cpp
     launcher/bc7.cpp
     launcher/game_menu.cpp
     launcher/launcher.cpp
@@ -130,7 +139,7 @@ endif()
 zohar_add_windows_resources(zohar
     DESCRIPTION "Project Zohar"
     ICON "${CMAKE_CURRENT_SOURCE_DIR}/package/zohar.ico")
-target_link_libraries(zohar PRIVATE zohar_app_headers zohar_utf8 zohar_app_convert zohar_x1_saves zohar_lang zohar_base zohar_imgui zohar_rmlui zohar_stb zohar_xxhash zohar_update_core zohar_warnings)
+target_link_libraries(zohar PRIVATE zohar_app_headers zohar_utf8 zohar_app_convert zohar_flash_library zohar_x1_saves zohar_lang zohar_base zohar_imgui zohar_rmlui zohar_stb zohar_xxhash zohar_update_core zohar_warnings)
 
 # The About section of the launcher shows the program's version and, for each third-party
 # component, the version it is pinned at and the license and notice texts the release carries for
@@ -215,3 +224,4 @@ add_dependencies(zohar zohar_ui)
 # The program finds the module's functions by name: it needs rcheevos' headers, never its code.
 target_include_directories(zohar SYSTEM PRIVATE "${ZOHAR_RCHEEVOS_INCLUDE}")
 add_dependencies(zohar zohar_achievements)
+zohar_flash_copy_module(zohar)

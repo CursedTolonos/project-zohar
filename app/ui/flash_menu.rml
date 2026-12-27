@@ -1,0 +1,115 @@
+<rml>
+<head>
+  <title>flash_menu</title>
+  <link type="text/rcss" href="flash_menu.rcss"/>
+</head>
+<body id="body">
+  <div id="toast"/>
+  <div id="vcursor"/>
+
+  <div id="menu-overlay">
+    <div class="flash-window">
+      <div class="head">
+        <div class="head-left">
+          <div class="head-title" id="menu-title"/>
+          <div class="head-sub" id="menu-current"/>
+        </div>
+        <div class="badges">
+          <span class="badge badge-chapter" id="badge-chapter"/>
+          <span class="badge badge-playback" id="badge-playback"/>
+          <span class="badge badge-audio" id="badge-audio"/>
+          <span class="badge badge-tech" id="badge-tech"/>
+        </div>
+      </div>
+
+      <div id="cjk-warn"/>
+
+      <div class="body">
+        <div class="col-actions">
+          <div class="sec-head" id="lbl-actions"/>
+          <div class="actions" id="actions">
+            <div class="row action-row" id="btn-resume">
+              <div class="rim"/><div class="plate"/>
+              <span class="row-name" id="lbl-resume"/>
+              <span class="row-val" id="val-resume"/>
+            </div>
+            <div class="row action-row" id="btn-pause">
+              <div class="rim"/><div class="plate"/>
+              <span class="row-name" id="lbl-pause"/>
+              <span class="row-val" id="val-pause"/>
+            </div>
+            <div class="row action-row" id="btn-mute">
+              <div class="rim"/><div class="plate"/>
+              <span class="row-name" id="lbl-mute"/>
+              <span class="row-val" id="val-mute"/>
+            </div>
+            <div class="row action-row" id="btn-restart">
+              <div class="rim"/><div class="plate"/>
+              <span class="row-name" id="lbl-restart"/>
+              <span class="row-val" id="val-restart"/>
+            </div>
+            <div class="row action-row" id="btn-fullscreen">
+              <div class="rim"/><div class="plate"/>
+              <span class="row-name" id="lbl-fullscreen"/>
+              <span class="row-val" id="val-fullscreen"/>
+            </div>
+            <div class="row action-row" id="btn-launcher">
+              <div class="rim"/><div class="plate"/>
+              <span class="row-name" id="lbl-launcher"/>
+              <span class="row-val" id="val-launcher"/>
+            </div>
+            <div class="row action-row" id="btn-desktop">
+              <div class="rim"/><div class="plate"/>
+              <span class="row-name" id="lbl-desktop"/>
+              <span class="row-val" id="val-desktop"/>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-right">
+          <div class="chapters-box">
+            <div class="sec-head" id="lbl-chapters"/>
+            <div class="chapters" id="chapters"/>
+          </div>
+
+          <div class="controls-pane">
+            <div class="controls-head" id="lbl-controls"/>
+            <div class="controls-grid">
+              <div class="ctrl-pair">
+                <div class="ctrl-item">
+                  <span class="ctrl-key" id="ctrl-k1"/>
+                  <span class="ctrl-desc" id="ctrl-d1"/>
+                </div>
+                <div class="ctrl-item">
+                  <span class="ctrl-key" id="ctrl-k2"/>
+                  <span class="ctrl-desc" id="ctrl-d2"/>
+                </div>
+              </div>
+              <div class="ctrl-pair">
+                <div class="ctrl-item">
+                  <span class="ctrl-key" id="ctrl-k3"/>
+                  <span class="ctrl-desc" id="ctrl-d3"/>
+                </div>
+                <div class="ctrl-item">
+                  <span class="ctrl-key" id="ctrl-k4"/>
+                  <span class="ctrl-desc" id="ctrl-d4"/>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bar">
+        <span class="bar-info" id="bar-info"/>
+        <div class="prompts">
+          <span class="prompt"><span class="key">▲▼</span><span id="prompt-nav"/></span>
+          <span class="prompt"><span class="key">◄►</span><span id="prompt-switch"/></span>
+          <span class="prompt"><span class="key" id="key-select">Enter</span><span id="prompt-select"/></span>
+          <span class="prompt prompt-action" id="btn-prompt-resume"><span class="key" id="key-resume">Esc</span><span id="prompt-resume"/></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</rml>

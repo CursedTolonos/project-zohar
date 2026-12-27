@@ -441,14 +441,17 @@ int main(int argc, char **argv) {
                                    "launcher/settings_rows.cpp",   "launcher/launcher_settings.cpp",
                                    "launcher/launcher_home.cpp",   "mods/mods_rows.cpp",
                                    "launcher/save_files.cpp",      "achievements/achievements.cpp",
-                                   "achievements/achievement_account.cpp"};
+                                   "achievements/achievement_account.cpp", "flash/flash_session.cpp",
+                                   "flash/flash_library.cpp"};
     std::regex lookup(R"re((?:ui_text|ui_format|ui_label|zstr_get|text)\(\s*"([a-z0-9_.]+)")re");
-    std::regex choice(R"re(\?\s*"((?:launcher|settings|input|achievements)\.[a-z0-9_.]+)"\s*:)re");
+    std::regex button_key(R"re(button\(\s*[A-Z0-9_]+\s*,\s*"([a-z0-9_.]+)")re");
+    std::regex choice(R"re(\?\s*"((?:launcher|settings|input|achievements|flash)\.[a-z0-9_.]+)"\s*:)re");
+    std::regex choice_false(R"re(:\s*"((?:launcher|settings|input|achievements|flash)\.[a-z0-9_.]+)")re");
     int looked_up = 0;
     for (const char *file : sources) {
         std::string code = read_file(source + "/app/" + file);
         ZTEST_CHECK(!code.empty());
-        for (const std::regex &re : {lookup, choice}) {
+        for (const std::regex &re : {lookup, button_key, choice, choice_false}) {
             for (auto it = std::sregex_iterator(code.begin(), code.end(), re); it != std::sregex_iterator(); ++it) {
                 std::string key = (*it)[1].str();
                 looked_up++;

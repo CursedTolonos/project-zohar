@@ -5,7 +5,8 @@
   it out on every resize and sets the body's font-size; rem is the body's font-size.
 
   Fonts, loaded by app/launcher_home.cpp from ui/fonts (licenses/fonts): Orbitron 700/900,
-  Questrial 400 (also the fallback for symbols such as the arrows), Saira 500/600/700.
+  Questrial 400 (also the fallback for symbols such as the arrows), Saira 500/600/700, and
+  MPLUS1p 400 (Japanese fallback for Flash playback).
 */
 
 body {
@@ -59,7 +60,7 @@ body {
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;   /* the list is as wide as its longest entry */
-  padding: 0 6rem 11rem;
+  padding: 0 6rem 10.2rem;
   font-size: 1.55rem;
   line-height: 1.35;
 }
@@ -69,13 +70,13 @@ body {
   display: flex;
   flex-direction: column;
   align-items: stretch;      /* every plate fills the list's width */
-  gap: 1.6rem;
+  gap: 1.05rem;
 }
 
 .episode {
   position: relative;
   display: block;
-  padding: 0.6rem 4rem 0.6rem 2rem;
+  padding: 0.45rem 4rem 0.45rem 2rem;
   margin-left: -2rem;
   /* The demo's plate is 34.62rem long with its padding, set by a longer line than these subtitles:
      there the state of the game follows the subtitle, here it is in the bar. */

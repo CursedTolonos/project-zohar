@@ -12,6 +12,10 @@ on:
     paths:
       - tools/build/build_ffmpeg.sh
       - cmake/FFmpeg.cmake
+      - tools/build/build_flash.sh
+      - cmake/Flash.cmake
+      - third_party/zohar_flash/**
+      - app/flash/zfl.h
       - .github/workflows/ci.yml
   workflow_dispatch:
     inputs:
@@ -156,6 +160,37 @@ jobs:
         with:
           path: third_party/_cache/ffmpeg-n*
           key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+
+      # The Flash player module (zohar-flash, built from third_party/zohar_flash with Rust) has its
+      # own cache, matching the movie decoding library above.
+      - name: Restore the Flash player module
+        id: flash-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: third_party/_cache/flash-*-v*-*
+          key: flash-${{ matrix.name }}-${{ hashFiles('tools/build/build_flash.sh', 'cmake/Flash.cmake', 'third_party/zohar_flash/Cargo.toml', 'third_party/zohar_flash/Cargo.lock', 'third_party/zohar_flash/rust-toolchain.toml', 'third_party/zohar_flash/src/**', 'app/flash/zfl.h') }}
+
+      - name: Install Rust toolchain for the Flash player module
+        if: steps.flash-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\([^"]*\)"/\1/p' third_party/zohar_flash/rust-toolchain.toml)
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            rustup target add x86_64-pc-windows-msvc --toolchain "$TOOLCHAIN"
+          fi
+
+      - name: Build the Flash player module
+        if: steps.flash-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sh tools/build/build_flash.sh
+
+      - name: Save the Flash player module
+        if: steps.flash-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: third_party/_cache/flash-*-v*-*
+          key: ${{ steps.flash-cache.outputs.cache-primary-key }}
 
       - name: Configure
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')

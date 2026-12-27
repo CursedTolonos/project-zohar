@@ -4,7 +4,7 @@
   legal_scan.py source [root]      scans the tracked source tree
   legal_scan.py binary [--text <folder>]... <file>...   scans built executables
   legal_scan.py archive [--repo <root>] [--text <folder>]... [--forbid-path <folder>]...
-                [--list] [--expect-movies] <archive or folder>   checks a release archive
+                [--list] [--expect-movies] [--expect-flash] <archive or folder>   checks a release archive
 
 The source scan fails on:
   - files that are disc data by their first bytes (packed game files, console
@@ -401,6 +401,7 @@ ALLOWED_FILES = [
     (re.compile(r"ui/fonts/[A-Za-z0-9_-]+\.ttf"), "font"),
     (re.compile(r"ui/sounds/[A-Za-z0-9_-]+\.wav"), "sound"),
     (re.compile(r"zohar-achievements\.(so|dylib)"), "shared library"),
+    (re.compile(r"zohar-flash\.(so|dylib)"), "shared library"),
     (re.compile(r"lib/[A-Za-z0-9_.+-]+\.(so(\.[0-9]+)*|dylib)"), "shared library"),
     (re.compile(r"[A-Za-z0-9_.+-]+\.dll"), "shared library"),
     (re.compile(r"(LICENSE|README)\.txt"), "text"),
@@ -409,6 +410,10 @@ ALLOWED_FILES = [
 ]
 # The achievements module, by the name each platform gives it. It may speak to the network for RetroAchievements.
 ACHIEVEMENTS_MODULES = ("zohar-achievements.dll", "zohar-achievements.so", "zohar-achievements.dylib")
+# The Flash player module (Ruffle), whose ActionScript standard library includes a Rectangle method
+# whose name starts with the same prefix as a decompression routine (stored shifted by one).
+FLASH_MODULES = ("zohar-flash.dll", "zohar-flash.so", "zohar-flash.dylib")
+FLASH_ALLOWED_SDK_WORDS = {unshift("jogmbufQpjou")}
 # The program may need the system's HTTP library of Windows for the launcher's opt-in update check
 # (app/update/update.h), which only asks where GitHub's latest release is. On Linux and macOS it loads
 # libcurl while it runs, so nothing is imported there.
@@ -441,6 +446,7 @@ LIBRARY_COMPONENTS = [
     (re.compile(r"^dxcompiler\.dll$", re.IGNORECASE), "dxc"),
     (re.compile(r"^zohar-dxc-cache\.dll$", re.IGNORECASE), "dxc"),
     (re.compile(r"^zohar-achievements\.(dll|so|dylib)$", re.IGNORECASE), "rcheevos"),
+    (re.compile(r"^zohar-flash\.(dll|so|dylib)$", re.IGNORECASE), "ruffle"),
 ]
 # The movie decoding libraries of every release (--expect-movies).
 MOVIE_LIBRARIES = ("avformat", "avcodec", "avutil", "swresample")
@@ -769,7 +775,7 @@ def zpk_keys(data):
     return keys
 
 
-def scan_archive(path, repo=None, text_folders=(), forbid=(), listing=False, expect_movies=False):
+def scan_archive(path, repo=None, text_folders=(), forbid=(), listing=False, expect_movies=False, expect_flash=False):
     results = {}  # check -> list of problems
     checks = ["layout", "disc data", "development kit", "names", "emulator", "network", "licenses", "libraries",
               "run paths", "build paths", "game text"]
@@ -885,9 +891,9 @@ def scan_archive(path, repo=None, text_folders=(), forbid=(), listing=False, exp
                     if len(run) < 4 or not re.fullmatch(rb"[\x20-\x7e\t\r\n]+", run):
                         continue
                     text = run.decode("ascii")
-                    match = SDK_CALL.search(text)
-                    if match:
-                        results["development kit"].append(f"{rel}: development kit name '{match.group(0)}'")
+                    for match in SDK_CALL.finditer(text):
+                        if not (leaf in FLASH_MODULES and match.group(0) in FLASH_ALLOWED_SDK_WORDS):
+                            results["development kit"].append(f"{rel}: development kit name '{match.group(0)}'")
                     for header in SDK_HEADERS:
                         if header in text:
                             results["development kit"].append(f"{rel}: development kit header '{header}'")
@@ -976,6 +982,9 @@ def scan_archive(path, repo=None, text_folders=(), forbid=(), listing=False, exp
                     results["libraries"].append(f"the movie decoding library {name} is not in the archive")
                 if not any(movie_library(leaf, name) for leaf in program_needs):
                     results["libraries"].append(f"no program needs the movie decoding library {name}")
+        if expect_flash:
+            if not any(rel.split("/")[-1] in FLASH_MODULES for rel in libraries):
+                results["libraries"].append("the Flash player module (zohar-flash) is not in the archive")
     return report_archive(results, checks)
 
 
@@ -1005,13 +1014,16 @@ def main():
         return scan_binary(args, folders) if args else 2
     if len(sys.argv) >= 3 and sys.argv[1] == "archive":
         args = sys.argv[2:]
-        repo, folders, forbid, listing, expect_movies = None, [], [], False, False
+        repo, folders, forbid, listing, expect_movies, expect_flash = None, [], [], False, False, False
         while args and args[0].startswith("--"):
             if args[0] == "--list":
                 listing, args = True, args[1:]
                 continue
             if args[0] == "--expect-movies":
                 expect_movies, args = True, args[1:]
+                continue
+            if args[0] == "--expect-flash":
+                expect_flash, args = True, args[1:]
                 continue
             if len(args) < 2:
                 break
@@ -1029,7 +1041,7 @@ def main():
             return 2
         if repo:
             forbid.append(os.path.abspath(repo))
-        return scan_archive(args[0], repo, folders, forbid, listing, expect_movies)
+        return scan_archive(args[0], repo, folders, forbid, listing, expect_movies, expect_flash)
     print(__doc__)
     return 2
 

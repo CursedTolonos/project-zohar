@@ -48,6 +48,7 @@ struct HomeEpisode {
     std::string id;       /* the game module's id */
     std::string title;    /* the game's label */
     std::string subtitle; /* the line under the title */
+    int mods_game = -1;   /* index in app_games() when Mods opens from this slot, -1 to default to 0 */
     bool selectable = true;
     bool greyed = false; /* drawn dim, and still selectable: the game has no data and no disc */
     std::string art;        /* the picture behind the main screen while it is selected, "" for none */

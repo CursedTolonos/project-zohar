@@ -1,0 +1,37 @@
+# The Flash player module (zohar-flash): prebuilt shared library from tools/build/build_flash.sh.
+# Defines ZOHAR_HAVE_FLASH and ZOHAR_FLASH_MODULE_FILE when the build is present in ZOHAR_DEP_CACHE.
+set(_flash_rev df4e469f)
+set(_flash_abi v1)
+string(TOLOWER "${CMAKE_SYSTEM_NAME}" _flash_system)
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _flash_arch)
+if(_flash_arch MATCHES "^(amd64|x64|x86_64)$")
+    set(_flash_arch "x86_64")
+elseif(_flash_arch MATCHES "^(aarch64|arm64)$")
+    set(_flash_arch "arm64")
+endif()
+set(_flash_dir "${ZOHAR_DEP_CACHE}/flash-${_flash_rev}-${_flash_abi}-${_flash_system}-${_flash_arch}")
+if(WIN32)
+    set(_flash_name "zohar-flash.dll")
+elseif(APPLE)
+    set(_flash_name "zohar-flash.dylib")
+else()
+    set(_flash_name "zohar-flash.so")
+endif()
+
+set(ZOHAR_HAVE_FLASH OFF)
+set(ZOHAR_FLASH_MODULE_FILE "")
+if(EXISTS "${_flash_dir}/.complete" AND EXISTS "${_flash_dir}/${_flash_name}")
+    set(ZOHAR_HAVE_FLASH ON)
+    set(ZOHAR_FLASH_MODULE_FILE "${_flash_dir}/${_flash_name}")
+    message(STATUS "zohar: Flash player module found in ${_flash_dir}")
+else()
+    message(STATUS "zohar: Flash player module not built (run tools/build/build_flash.sh). Flash playback will look for ${_flash_name} at runtime")
+endif()
+
+function(zohar_flash_copy_module target)
+    if(ZOHAR_HAVE_FLASH AND ZOHAR_FLASH_MODULE_FILE)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ZOHAR_FLASH_MODULE_FILE}" "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM)
+    endif()
+endfunction()

@@ -58,6 +58,9 @@ endif()
 if(WIN32)
     install(TARGETS zohar_achievements zohar_dxc_cache RUNTIME DESTINATION . COMPONENT ${ZOHAR_PACKAGE_COMPONENT})
     install(TARGETS zohar zconv zmod RUNTIME DESTINATION . COMPONENT ${ZOHAR_PACKAGE_COMPONENT})
+    if(ZOHAR_HAVE_FLASH)
+        install(FILES "${ZOHAR_FLASH_MODULE_FILE}" DESTINATION . COMPONENT ${ZOHAR_PACKAGE_COMPONENT})
+    endif()
     if(ZOHAR_FFMPEG_DLLS)
         install(FILES ${ZOHAR_FFMPEG_DLLS} DESTINATION ${_package_lib_dir} COMPONENT ${ZOHAR_PACKAGE_COMPONENT})
     endif()
@@ -65,6 +68,9 @@ if(WIN32)
 else()
     # The achievements module beside the program, where the program looks for it (achievements_module.cpp).
     install(TARGETS zohar_achievements LIBRARY DESTINATION . COMPONENT ${ZOHAR_PACKAGE_COMPONENT})
+    if(ZOHAR_HAVE_FLASH)
+        install(PROGRAMS "${ZOHAR_FLASH_MODULE_FILE}" DESTINATION . COMPONENT ${ZOHAR_PACKAGE_COMPONENT})
+    endif()
     install(TARGETS zohar zconv zmod
         RUNTIME_DEPENDENCY_SET zohar_release_libraries
         RUNTIME DESTINATION . COMPONENT ${ZOHAR_PACKAGE_COMPONENT})
@@ -103,7 +109,8 @@ if(APPLE)
     # local signature again. It names no one and needs no certificate.
     install(CODE [[
         file(GLOB _signed "${CMAKE_INSTALL_PREFIX}/zohar" "${CMAKE_INSTALL_PREFIX}/zconv" "${CMAKE_INSTALL_PREFIX}/zmod"
-             "${CMAKE_INSTALL_PREFIX}/lib/*.dylib" "${CMAKE_INSTALL_PREFIX}/zohar-achievements.dylib")
+             "${CMAKE_INSTALL_PREFIX}/lib/*.dylib" "${CMAKE_INSTALL_PREFIX}/zohar-achievements.dylib"
+             "${CMAKE_INSTALL_PREFIX}/zohar-flash.dylib")
         foreach(_file IN LISTS _signed)
             execute_process(COMMAND codesign --force --sign - "${_file}" RESULT_VARIABLE _result)
             if(NOT _result EQUAL 0)

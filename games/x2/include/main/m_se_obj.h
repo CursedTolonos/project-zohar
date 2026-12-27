@@ -63,6 +63,8 @@ void x2_MSeObjRequestFree(void *object);
 void x2_MSeObjShutdown(void);
 /* Runs one pass over the busy objects of the pool (mode 0..3). */
 void x2_MSeObjProc(unsigned int mode);
+/* Reports whether any busy MSeObj references the given imageMapper id. */
+int x2_MSeObjHasImageMapper(unsigned int mapper);
 /* PORT: the passes of a picture: the step (once per logic frame) and the models (x2_MSeObjPicture3D),
  * the draw and the advance (once per logic frame, x2_MSeObjPicture2D), and the logic frame's camera
  * snapshot given back after the picture (x2_MSeObjShowTake). */

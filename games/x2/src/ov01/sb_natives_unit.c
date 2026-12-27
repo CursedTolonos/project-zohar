@@ -139,6 +139,9 @@ void x2_unitBodySetFog(DoublewordVector4 *pos, DoublewordVector4 *dir) {
     struct XenoActor *actor;
 
     x2_monsActiveSlotsGet(&slots);
+    if (slots == 0 || slots[0] == 0 || slots[0]->actor == 0) {
+        return;
+    }
     actor = slots[0]->actor;
     actor->drawFlags |= ACTOR_STATE_UNBOUND;
     actor->fogDist.x = pos->vector.x;
@@ -161,7 +164,7 @@ void x2_unitTblBodySetFog(DoublewordVector4 *pos, DoublewordVector4 *dir) {
     count = x2_unitTblGet(2, &units);
     for (i = 0; i < count; i++) {
         unit = units[i];
-        if (unit != 0) {
+        if (unit != 0 && unit->unit != 0) {
             actor = unit->unit;
             actor->fogDist.x = pos->vector.x;
             actor->fogDist.y = pos->vector.y;
@@ -310,7 +313,7 @@ void x2_unitTblBodySetLight(XenoLight *light) {
 
     count = x2_unitTblGet(2, &units);
     for (i = 0; i < count; i++) {
-        if (units[i] != 0) {
+        if (units[i] != 0 && units[i]->unit != 0) {
             units[i]->unit->light = *light;
         }
     }
@@ -322,6 +325,7 @@ void x2_unitTblBodySetLight(XenoLight *light) {
  * hundredths, shadowCount and moveState as given. Jumps to SB_JUMP_ARGUMENTS with fewer than four arguments.
  */
 int x2_pari(SbThread *thread) {
+    BattleUnit *unit;
     struct XenoActor *actor;
     float velocity;
     float value;
@@ -332,7 +336,11 @@ int x2_pari(SbThread *thread) {
         x2_sbSlotJumpRequest(thread, SB_JUMP_ARGUMENTS);
         return 0;
     }
-    actor = x2_unitPtrGet(x2_vmArgGet(thread, 1))->unit;
+    unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
+    actor = unit->unit;
     velocity = x2_vmArgGet(thread, 4) / VM_FIXED_SCALE;
     /* if/else (not a default before a plain if): the scale constant is then shared by the first two
      * divisions only, as in the original. */
@@ -398,6 +406,9 @@ int x2_plPosInit(SbThread *call) {
         return 0;
     }
     entryIndex = x2_vmArgGet(call, 1);
+    if (entryIndex < 0 || entryIndex >= 3) {
+        return 1;
+    }
     entries = x2_ov01PartyListGet();
     entries[entryIndex].position = x2_vmArgGet(call, 2);
     return 1;
@@ -415,6 +426,9 @@ int x2_plDirInit(SbThread *call) {
         return 0;
     }
     entryIndex = x2_vmArgGet(call, 1);
+    if (entryIndex < 0 || entryIndex >= 3) {
+        return 1;
+    }
     entries = x2_ov01PartyListGet();
     direction = x2_vmArgGet(call, 2);
     while (direction < 0) {
@@ -486,6 +500,9 @@ int x2_unitBind(SbThread *call) {
     }
     /* Script argument 2 is the unit's reference number. */
     unit = (BattleUnit *)x2_sb_deref(x2_vmArgGet(call, 2));
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
     x2_unitBindActors(unit, slot);
     x2_unitFadeIn(unit);
     x2_statEffOn(unit);
@@ -508,6 +525,9 @@ int x2_unitBind2(SbThread *call) {
     }
     /* Script argument 2 is the unit's reference number. */
     unit = (BattleUnit *)x2_sb_deref(x2_vmArgGet(call, 2));
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
     x2_unitBindActors(unit, slot);
     x2_unitUnbind(unit);
     x2_statEffOn(unit);
@@ -596,6 +616,9 @@ int x2_unitDirChk(SbThread *call) {
     unit = x2_unitPtrGet(unitIndex);
     targetIndex = x2_vmArgGet(call, 2);
     target = x2_unitPtrGet(targetIndex);
+    if (unit == 0 || target == 0 || target->stats == 0) {
+        return 0;
+    }
     return x2_unitIsInFacingArc(unit, target);
 }
 
@@ -684,6 +707,9 @@ int x2_batScale(SbThread *call) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(call, 1));
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
     scale = x2_vmArgGet(call, 2) / 100.0f;
     ((Vector4Elements *)&unit->unit->scale)->component[0] = scale;
     ((Vector4Elements *)&unit->unit->scale)->component[1] = scale;
@@ -717,6 +743,9 @@ int x2_unitDirGet(SbThread *call) {
     }
     unitIndex = x2_vmArgGet(call, 1);
     unit = x2_unitPtrGet(unitIndex);
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
     return x2_unitGetAngleDegrees(unit);
 }
 
@@ -730,6 +759,9 @@ int x2_unitDefAreaGet(SbThread *call) {
     }
     unitIndex = x2_vmArgGet(call, 1);
     unit = x2_unitPtrGet(unitIndex);
+    if (unit == 0) {
+        return 0;
+    }
     return (int)(x2_unitDefArea(unit) * 100.0f);
 }
 
@@ -779,6 +811,9 @@ int x2_unitFade(SbThread *call) {
     }
     unitIndex = x2_vmArgGet(call, 1);
     unit = x2_unitPtrGet(unitIndex);
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
     frames = x2_vmArgGet(call, 2);
     x2_unitFadeTo(unit, frames, x2_vmArgGet(call, 3));
     return 1;
@@ -796,9 +831,9 @@ int x2_stockGet(SbThread *call) {
     }
     key = 0;
     slot = x2_vmArgGet(call, 1);
-    if (slot < ACT_STOCK_SLOTS) {
+    if (slot >= 0 && slot < ACT_STOCK_SLOTS) {
         owner = x2_actStockGet()->stock[slot];
-        if (owner != 0) {
+        if (owner != 0 && owner->stats != 0) {
             key = owner->stats->key;
         }
     }
@@ -815,6 +850,9 @@ int x2_unitMotWait(SbThread *call, int *waiting) {
     }
     unitIndex = x2_vmArgGet(call, 1);
     unit = x2_unitPtrGet(unitIndex);
+    if (unit == 0 || unit->unit == 0) {
+        return 1;
+    }
     if (unit->flags & 0x10) {
         *waiting = 1;
     }
@@ -826,6 +864,7 @@ int x2_unitMotWait(SbThread *call, int *waiting) {
 
 int x2_partsHide(SbThread *call) {
     int unitIndex;
+    BattleUnit *unit;
     struct XenoActor *actor;
     const char *partName;
 
@@ -834,7 +873,11 @@ int x2_partsHide(SbThread *call) {
         return 0;
     }
     unitIndex = x2_vmArgGet(call, 1);
-    actor = x2_unitPtrGet(unitIndex)->unit;
+    unit = x2_unitPtrGet(unitIndex);
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
+    actor = unit->unit;
     partName = x2_vmKeyedEntryGet(call, x2_vmArgGet(call, 2));
     x2_XenoActorHidePart(actor, partName);
     return 1;
@@ -842,6 +885,7 @@ int x2_partsHide(SbThread *call) {
 
 int x2_partsShow(SbThread *call) {
     int unitIndex;
+    BattleUnit *unit;
     struct XenoActor *actor;
     const char *partName;
 
@@ -850,7 +894,11 @@ int x2_partsShow(SbThread *call) {
         return 0;
     }
     unitIndex = x2_vmArgGet(call, 1);
-    actor = x2_unitPtrGet(unitIndex)->unit;
+    unit = x2_unitPtrGet(unitIndex);
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
+    actor = unit->unit;
     partName = x2_vmKeyedEntryGet(call, x2_vmArgGet(call, 2));
     x2_XenoActorShowPart(actor, partName);
     return 1;

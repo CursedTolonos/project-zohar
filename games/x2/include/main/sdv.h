@@ -86,6 +86,7 @@ void x2_sdvDestroyOwnerAlters(int owner);
 void x2_sdvExecAlters(void);
 void x2_sdvDrawAlters(int layer);
 void x2_sdvDrawOwnerAlters(int owner);
+int x2_sdvAlterHasLayer(int layer);
 void x2_sdvScheduleAlter(SdvSequence *sequence, SdvSefRequest *sefRequest, int layer, int recordIndex);
 
 void x2_tiWindClearFirstSlot(void);
@@ -105,6 +106,7 @@ void x2_sdvExecSpecial(SdvSpecial *special, const void *base);
 void x2_sdvDrawSpecial(SdvSpecial *special);
 
 void x2_sefResetResourceTable(void);
+int x2_sdvResourceHasTypeList(int typeListIndex);
 void x2_sefResetAll(void);
 void x2_sefPacketFlush(void);
 void x2_sefCullResourceSlots(void);

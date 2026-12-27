@@ -1404,7 +1404,7 @@ void x2_sdvExecSpecial(SdvSpecial *special, const void *base) {
                     base, (unsigned short *)(special->sequence.keys + step * special->sequence.stride), 1);
                 record->frame = 0;
                 record->keyIndex = 0;
-                record->flags = sdvSpecialFlags(record->table->modes);
+                record->flags = record->table != 0 ? sdvSpecialFlags(record->table->modes) : 0;
                 record->decreaseWait = 1;
                 record->clip = 0;
                 if (record->table != 0) {
@@ -3322,6 +3322,17 @@ void x2_sdvDrawOwnerAlters(int owner) {
     }
 }
 
+int x2_sdvAlterHasLayer(int layer) {
+    int i;
+
+    for (i = 0; i < 49; i++) {
+        if (sdvAlterTable[i].active != 0 && sdvAlterTable[i].request.layer == layer) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 short x2_sdvDefocusSizeSteps[9] = {1, 3, 7, 15, 31, 63, 127, 255, 511};
 
 /* Zero-terminated lists of effect part ids walked by sdvScheduleAlter. */
@@ -4282,6 +4293,18 @@ void x2_sdvShowAudit(unsigned long long logic, float reached) {
 void x2_sefResetResourceTable(void) {
     x2_sefActiveCount = 0;
     memset(x2_sefResourceTable, 0, sizeof(x2_sefResourceTable));
+}
+
+int x2_sdvResourceHasTypeList(int typeListIndex) {
+    int index;
+
+    for (index = 0; index < SEF_RESOURCE_SLOT_COUNT; index++) {
+        if (x2_sefResourceTable[index].body.activePairs != 0 &&
+            x2_sefResourceTable[index].body.typeListIndex == typeListIndex) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void x2_sefResetAll(void) {

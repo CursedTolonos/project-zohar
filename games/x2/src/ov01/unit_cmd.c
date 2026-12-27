@@ -63,8 +63,8 @@ BattleUnit *x2_unitEnCreate(int id) {
     BattleUnit *unit;
 
     unit = x2_unitCreateSide(id, 1);
-    unit->flags |= 0x60;
     if (unit != 0) {
+        unit->flags |= 0x60;
         x2_unitTblSet(1, unit);
     }
     return unit;
@@ -163,6 +163,7 @@ void x2_unitRemove(BattleUnit *unit) {
     for (i = 0; i < 3; i++) {
         child = unit->children[i];
         if (child != 0) {
+            x2_sefReleaseUnitRecords(child, 0);
             x2_XenoActorReleaseChild(unit->unit, child);
             x2_XenoActorRelease(child);
         }
@@ -1722,6 +1723,7 @@ void x2_unitSlotsClear(BattleUnit *object, int rowKey) {
     if (row->techClass == 5) {
         source = object->children[2];
         if (source != 0) {
+            x2_sefReleaseUnitRecords(source, 0);
             source->rsrc[XAct_Rsrc_5] = 0;
             x2_XenoActorRelease(source);
             object->children[2] = 0;
@@ -1895,8 +1897,17 @@ float x2_unitDefArea(BattleUnit *object) {
     float magnitude;
     float other;
 
+    if (object == 0 || object->stats == 0) {
+        return 0.0f;
+    }
     if (object->stats->slidePercent == 0) {
+        if (object->unit == 0) {
+            return 0.0f;
+        }
         limit = (Ov01Limit *)object->unit->rsrc[XAct_Rsrc_MDL];
+        if (limit == 0) {
+            return 0.0f;
+        }
         magnitude = limit->extentA;
         if (magnitude < 0.0f) {
             magnitude = -magnitude;

@@ -191,6 +191,28 @@ void x2_MSeObjProc(unsigned int mode) {
     }
 }
 
+int x2_MSeObjHasImageMapper(unsigned int mapper) {
+    MSeObj *object = x2_MSeObjPool;
+    int count = x2_MSeObjCount;
+    int slot = MSE_OBJ_SLOTS;
+
+    if (!(x2_MSeObjReady & 1) || object == 0 || count <= 0 || mapper == 0) {
+        return 0;
+    }
+    while (slot-- != 0) {
+        if (object->flags & MSE_OBJ_BUSY) {
+            if (object->imageMapper == mapper) {
+                return 1;
+            }
+            if (--count == 0) {
+                break;
+            }
+        }
+        object++;
+    }
+    return 0;
+}
+
 /*
  * PORT: the effect objects in the pictures of a loop that advances by pieces (the battle's). The
  * step (mode 0) and the advance (mode 3) are the logic's and run once per logic frame: the step in

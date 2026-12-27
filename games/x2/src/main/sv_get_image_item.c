@@ -3,6 +3,7 @@
 #include "main/sv_get_image_item.h"
 #include "main/srs.h"
 #include "main/sdv.h"
+#include "main/m_se_obj.h"
 #include "main/m_math.h"
 #include "main/m_math_geom.h"
 #include "main/sef.h"
@@ -1985,12 +1986,35 @@ void x2_srsUnloadEffectSlot(unsigned int index) {
     }
 }
 
+/* Reports whether effect slot `index` is still referenced by any live SEF record (by canonical key or
+ * entryId), active MSeObj (by imageMapper), active SdvAlter (by layer), or active resource slot
+ * (by typeListIndex). */
+static int srsEffectSlotInUse(int index) {
+    int mapper = index + SRS_KEY_RECORD_COUNT;
+
+    if (!x2_sefIsFinishEffect2(x2_srsRecordTable.slots[index].key)) {
+        return 1;
+    }
+    if (x2_sefHasEntryId(mapper)) {
+        return 1;
+    }
+    if (x2_MSeObjHasImageMapper((unsigned int)mapper)) {
+        return 1;
+    }
+    if (x2_sdvAlterHasLayer(mapper)) {
+        return 1;
+    }
+    if (x2_sdvResourceHasTypeList(mapper)) {
+        return 1;
+    }
+    return 0;
+}
+
 /* Unloads the least recently used slot whose owner-only effect is not busy and whose kind is
  * 0. Returns its index, or -1 when no slot qualifies. */
 int x2_srsEvictEffectSlot(void) {
     int index;
     int victim;
-    int key;
 
     victim = SRS_SLOT_COUNT;
     x2_srsRecordTable.slots[SRS_SLOT_COUNT].stamp = -1;
@@ -1999,8 +2023,7 @@ int x2_srsEvictEffectSlot(void) {
             x2_srsRecordTable.slots[index].kind != 0) {
             continue;
         }
-        key = x2_srsRecordTable.slots[index].key;
-        if (!x2_sefIsFinishEffect2(key)) {
+        if (srsEffectSlotInUse(index)) {
             continue;
         }
         if (x2_srsRecordTable.slots[index].stamp <= x2_srsRecordTable.slots[victim].stamp) {
@@ -2072,7 +2095,7 @@ void x2_srsReleaseOtherOwnerEffectSlots(void) {
         if (x2_srsIsEffectKeyListed(x2_srsRecordTable.slots[index].key)) {
             continue;
         }
-        if (x2_sefIsFinishEffect2(x2_srsRecordTable.slots[index].key)) {
+        if (!srsEffectSlotInUse(index)) {
             x2_srsUnloadEffectSlot(index);
         }
     }

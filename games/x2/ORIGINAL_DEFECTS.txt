@@ -83,6 +83,54 @@ B3  Script calls on map records that do not exist
     Port: such a call leaves the records alone. What it does besides them still happens: the range
           over every record of a kind, and the settings of the player and of the shadows.
 
+B4  Battle script plDirInit and plPosInit calls past the party table
+    Reported: no run-time site
+    Sites: src/ov01/sb_natives_unit.c (x2_plPosInit, x2_plDirInit).
+    Original: x2_ov01PartyTable holds three party slots and a zero terminator (4 entries), and
+          neither native bounds-checks the slot index. Orgulla's battle script (E2_OLM15.bin /
+          E2_EVE69.bin) passes enemy unit index 3 on Manes Awakens and 4 on Manes Restraint
+          Program to bat.plDirInit, writing past the end of x2_ov01PartyTable.
+    Observable: harmless on the console. On the host x2_unitCommandTable lies directly after
+          x2_ov01PartyTable, so bat.plDirInit(4, 0) zeroes the low 32 bits of
+          x2_unitCommandTable[1] (x2_unitCmdSetPhase), crashing on the next technique shortly
+          after Manes mode ends.
+    Port: out-of-range party slot indices are ignored.
+
+B5  Battle script natives and unit/slot helpers dereferencing missing records or out-of-range indices
+    Reported: no run-time site
+    Sites: src/ov01/unit_tbl.c (x2_unitPtrGet), src/ov01/sb_natives.c, src/ov01/sb_natives_unit.c,
+          src/ov01/unit_cmd.c (x2_unitEnCreate, x2_unitDefArea), src/ov01/data_file_load.c
+          (x2_dataSlotFlagSet, x2_dataSlotFlagClear), src/ov01/handle_table.c (x2_handleAddressGet,
+          x2_handleFree), src/ov01/handle_state.c (x2_handleStateSet, x2_handleStateGet),
+          src/ov01/obj_slot.c (x2_dataLookupAppend), src/ov01/menu_combo_panel.c
+          (x2_menuComboPanelDraw).
+    Original: x2_unitPtrGet allows index == count (reading past x2_unitTbl[8]); battle script
+          natives dereference NULL units (e.g. Orgulla's delayed bat.boost(4) after Manes unit 4
+          is removed); x2_unitEnCreate, x2_unitDefArea, dataSlotFlagSet/Clear, handle table/state
+          accessors, x2_dataLookupAppend, and x2_menuComboPanelDraw lack NULL or bounds checks.
+    Observable: low-RAM reads on the console; segfaults or out-of-bounds memory corruption on the
+          host.
+    Port: missing records and out-of-range indices return safely without dereferencing or corrupting
+          memory.
+
+B6  Effect script and slot eviction null dereferences and dangling actor/slot references
+    Reported: no run-time site
+    Sites: src/main/sef.c (x2_sefExecLineData, sefLineRecord, x2_sefExecEffectData,
+          x2_sefReleaseUnitRecords, x2_sefIsFinishEffect2, x2_sefHasEntryId), src/main/sdv.c
+          (x2_sdvExecSpecial, x2_sdvAlterHasLayer), src/main/m_se_obj.c (x2_MSeObjHasImageMapper),
+          src/main/sv_get_image_item.c (srsEffectSlotInUse, x2_srsEvictEffectSlot,
+          x2_srsReleaseOtherOwnerEffectSlots).
+    Original: x2_sefExecLineData reads angleKeys[-2] without checking for NULL; x2_sefExecEffectData
+          indexes negatively before slot on linkIndex < 0 and dereferences linked->keys[0] without
+          bounds/NULL checks; x2_sefReleaseUnitRecords leaves surviving records pointing at a
+          released XenoActor; x2_sdvExecSpecial reads record->table->modes before checking
+          record->table; LRU effect-slot eviction matches only raw ownerKey and ignores active
+          entryId, MSeObj, and SdvAlter references.
+    Observable: null dereferences or use-after-free crashes on the host during battles with
+          transforming enemies or heavy effect turnover.
+    Port: pointers and bounds are validated, departing actor references are cleared from surviving
+          effect records, and in-use effect slots are not evicted.
+
 # ==============================================================================================
 # Class c: reproduced by default, fixed by an option
 # ==============================================================================================

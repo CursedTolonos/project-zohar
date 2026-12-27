@@ -888,7 +888,7 @@ int x2_dataSlotFlagSet(int id) {
     Ov01HeapBlock *block;
 
     slot = x2_dataSlotFind(id);
-    if (slot == 0) {
+    if (slot == 0 || slot->head.base.buffer == 0) {
         return 0;
     }
     block = x2_ov01HeapBlockOf(slot->head.base.buffer);
@@ -901,7 +901,7 @@ int x2_dataSlotFlagClear(int id) {
     Ov01HeapBlock *block;
 
     slot = x2_dataSlotFind(id);
-    if (slot == 0) {
+    if (slot == 0 || slot->head.base.buffer == 0) {
         return 0;
     }
     block = x2_ov01HeapBlockOf(slot->head.base.buffer);

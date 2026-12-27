@@ -253,14 +253,13 @@ int x2_unitNoGet(BattleUnit *target) {
     return -1;
 }
 
-/* Entry index of the combined unit table (side 2). The check is index > count,
- * so index == count is not rejected by it. */
+/* Entry index of the combined unit table (side 2), or 0 when out of range. */
 BattleUnit *x2_unitPtrGet(int index) {
     BattleUnit **records;
     int count;
 
     count = x2_unitTblGet(UNIT_SIDE_ALL, &records);
-    if (count < index || index < 0) {
+    if (count <= index || index < 0) {
         return 0;
     }
     return records[index];

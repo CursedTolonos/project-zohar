@@ -67,6 +67,9 @@ int x2_handleAlloc(int fromBump, unsigned int size) {
 int x2_handleAddressGet(int handle) {
     int index;
 
+    if (handle < HANDLE_BASE || handle >= HANDLE_BASE + HANDLE_SLOT_COUNT) {
+        return 0;
+    }
     index = handle - HANDLE_BASE;
     if (x2_handleSlots[index].inUse == 0) {
         return 0;
@@ -78,6 +81,9 @@ int x2_handleAddressGet(int handle) {
 int x2_handleFree(int handle) {
     int index;
 
+    if (handle < HANDLE_BASE || handle >= HANDLE_BASE + HANDLE_SLOT_COUNT) {
+        return 0;
+    }
     index = handle - HANDLE_BASE;
     if (x2_handleSlots[index].inUse == 0) {
         return 0;

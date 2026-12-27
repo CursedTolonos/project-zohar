@@ -606,15 +606,15 @@ void *x2_objCmdPtrGet(struct DataLookup *lookup) {
 }
 
 /* dataLookupAppend: stores the record (one item) at the next index and returns its item.
- * Past DATA_LOOKUP_CAPACITY items it returns 0 but keeps counting lastIndex. */
+ * Past DATA_LOOKUP_CAPACITY items it returns 0 without advancing lastIndex. */
 struct DataLookupItem *x2_dataLookupAppend(struct DataLookup *lookup, void *record) {
     struct DataLookupItem *source = record;
     struct DataLookupItem *item;
 
-    lookup->lastIndex++;
-    if (lookup->lastIndex >= DATA_LOOKUP_CAPACITY) {
+    if (lookup->lastIndex + 1 >= DATA_LOOKUP_CAPACITY) {
         return 0;
     }
+    lookup->lastIndex++;
     *(lookup->items + lookup->lastIndex) = *source;
     item = lookup->items + lookup->lastIndex;
     item->next.word = 0;

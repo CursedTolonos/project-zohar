@@ -2337,9 +2337,11 @@ int x2_sefExecLineData(SefLocalData *data, int slotFrame) {
     x2_sefProgressInt((SefKeyframe *)data->keys[6], &data->emitIntervalCursor);
     angleKey = (short *)data->angleKeys;
     x2_sefPointMotion.sameDirection = 0;
-    value = angleKey[-2];
-    if (value == 161 && angleKey[-9] == 161) {
-        x2_sefPointMotion.sameDirection = 1;
+    if (angleKey != 0) {
+        value = angleKey[-2];
+        if (value == 161 && angleKey[-9] == 161) {
+            x2_sefPointMotion.sameDirection = 1;
+        }
     }
     if (data->startFrame >= 0.0f || started) {
         x2_sefExecLineGlobalData(data, frame);
@@ -2495,9 +2497,9 @@ static inline void sefPassSlotFlag(SefEffectEntry *slot, int target, int flag) {
     }
 }
 
-/* Returns the line record of handle, or 0 for a free (negative) handle. */
+/* Returns the line record of handle, or 0 for a free (negative) or out-of-range handle. */
 static inline SefLocalData *sefLineRecord(int handle) {
-    if (handle < 0) {
+    if (handle < 0 || handle >= x2_sefLineDataCount) {
         return 0;
     }
     return &x2_sefLineDataRecords[handle];
@@ -2644,21 +2646,20 @@ first:
         x2_sefInitLineData(line, startTime, lineFrame, script, linkIndex, entryCount, lineFlags);
         if (inherit != 0) {
             linked = 0;
-            /* A negative link index reached the byte before the entry's line indices, the last byte of the entry
-             * before it (its speed), where the original's records lay in the same order. */
-            linkHandle = linkIndex >= 0 ? (signed char)slot->lineIndex[linkIndex] : ((signed char *)slot)[linkIndex];
-            if (linkHandle >= 0) {
+            /* Only link indices within slot->lineIndex[32] name a parent line; negative values mean no parent. */
+            linkHandle = (linkIndex >= 0 && linkIndex < 32) ? (signed char)slot->lineIndex[linkIndex] : -1;
+            if (linkHandle >= 0 && linkHandle < x2_sefLineDataCount) {
                 linked = &x2_sefLineDataRecords[linkHandle];
             }
             line->in_use |= 0x2000;
-            if (linked != 0) {
+            if (linked != 0 && linked->keys[0] != 0) {
                 line->count = linked->keys[0][-1].key;
             }
         }
-        if (line->keys[0][-1].key != 17) {
+        if (line->keys[0] == 0 || line->keys[0][-1].key != 17) {
             goto again;
         }
-        if (linkIndex < 0) {
+        if (linkIndex < 0 || linkIndex >= 32) {
             goto again;
         }
         linkSource = sefLineRecord((signed char)slot->lineIndex[linkIndex]);
@@ -2672,13 +2673,15 @@ update:
     slot->flags |= 0x80000000;
     for (lineSlot = 0; lineSlot < 32; lineSlot++) {
         lineHandle = (signed char)slot->lineIndex[lineSlot];
-        if (lineHandle < 0) {
+        if (lineHandle < 0 || lineHandle >= x2_sefLineDataCount) {
             continue;
         }
         line = &x2_sefLineDataRecords[lineHandle];
         linkIndex = (signed char)line->link;
-        if (linkIndex >= 0) {
+        if (linkIndex >= 0 && linkIndex < 32) {
             linkIndex = (signed char)slot->lineIndex[linkIndex];
+        } else {
+            linkIndex = -1;
         }
         x2_sefParentLine = linkIndex;
         if (x2_sefExecLineData(line, localFrame) != 0) {
@@ -3284,6 +3287,8 @@ void x2_sefLoadRequestBuffer(void *p0, void *p1, void *p2, void *p3, void *p4, v
     x2_sefCopyRecordMatrix(slots + 4, (XenoActor *)p6);
 
     if (p0 != 0) {
+        localA = sefOrigin();
+        localB = sefOrigin();
         x2_sefGetKindSlotVector(&localA, p0, 1, 1);
         x2_sefGetKindSlotVector(&localB, p2, 1, 0);
         localB.y = 0.0f;
@@ -3789,6 +3794,9 @@ int x2_sefEntryHasFlag2(struct XenoActor *actor) {
 int x2_sefActorMulLocalMatrix(XenoActor *actor, int input, void *output, int apply) {
     int ok;
 
+    if (actor == 0) {
+        return 0;
+    }
     ok = x2_tiMRPackageGetNodeMatrix(XenoActorMotionPack(actor), input, output, 1);
     if (ok != 0) {
         if (apply != 0) {
@@ -3804,6 +3812,9 @@ int x2_sefActorMulLocalMatrix(XenoActor *actor, int input, void *output, int app
 int x2_sefActorMulLocalVector(XenoActor *actor, int input, void *output, int apply) {
     int ok;
 
+    if (actor == 0) {
+        return 0;
+    }
     ok = x2_tiMRPackageGetNodePoint(XenoActorMotionPack(actor), input, output, 1);
     if (ok != 0) {
         if (apply != 0) {
@@ -5049,10 +5060,13 @@ void x2_sefReleaseEntryRecords(void *handle) {
 }
 
 /* Releases the effect records of the owner (an actor): with flag zero only the records whose key is in the 300..399
- * kind range (top bits clear) are candidates; a candidate whose key is in the kept-key list survives. */
+ * kind range (top bits clear) are candidates; a candidate whose key is in the kept-key list survives. Any surviving
+ * record or entry-table slot referencing the departing actor has that pointer cleared so it cannot dangle after
+ * XenoActorRelease. */
 void x2_sefReleaseUnitRecords(void *owner, int releaseAll) {
     int keptKeys[1];
     int i;
+    int j;
     unsigned int keptIndex;
     unsigned char hit;
     unsigned int key;
@@ -5063,24 +5077,48 @@ void x2_sefReleaseUnitRecords(void *owner, int releaseAll) {
         return;
     }
     for (i = 0; i < x2_sefEffectRecordCount; i++) {
-        if (x2_sefEffectRecords[i].inUse == 0 || x2_sefEffectRecords[i].owner != owner) {
+        SefEffectRecord *record = &x2_sefEffectRecords[i];
+
+        if (record->inUse == 0) {
             continue;
         }
-        key = x2_sefEffectRecords[i].ownerKey;
-        kind = (key >> 12) & 0x3ff;
-        hit = ((key >> 28) & 3) == 0 && kind - 300 < 100;
-        if ((releaseAll | hit) == 0) {
-            continue;
+        if (record->owner == owner) {
+            key = record->ownerKey;
+            kind = (key >> 12) & 0x3ff;
+            hit = ((key >> 28) & 3) == 0 && kind - 300 < 100;
+            if ((releaseAll | hit) != 0) {
+                hit = 0;
+                for (keptIndex = 0; keptIndex < 1; keptIndex++) {
+                    if (key == keptKeys[keptIndex]) {
+                        hit = 1;
+                        break;
+                    }
+                }
+                if (!hit) {
+                    x2_sefFreeScheduler(i);
+                    continue;
+                }
+            }
+            record->owner = 0;
         }
-        hit = 0;
-        for (keptIndex = 0; keptIndex < 1; keptIndex++) {
-            if (key == keptKeys[keptIndex]) {
-                hit = 1;
-                break;
+        if (record->ownerHigh == owner) {
+            record->ownerHigh = 0;
+        }
+        if (record->object == owner) {
+            record->object = 0;
+        }
+        for (j = 0; j < 3; j++) {
+            if (record->values[j] == owner) {
+                record->values[j] = 0;
             }
         }
-        if (!hit) {
-            x2_sefFreeScheduler(i);
+        if (record->requestTail == owner) {
+            record->requestTail = 0;
+        }
+    }
+    for (i = 0; i < x2_sefEntryTable.entryCount; i++) {
+        if (x2_sefEntryTable.entries[i].id == owner) {
+            x2_sefEntryTable.entries[i].id = 0;
         }
     }
 }
@@ -5664,7 +5702,7 @@ void x2_sefGetKindMatrix(Matrix4 *dest, const void *unused, int matrixIndex, int
         return;
     }
     if (kind == 0) {
-        matrixTable = context->kind0Table->matrices;
+        matrixTable = context->kind0Table != 0 ? context->kind0Table->matrices : 0;
         if (matrixTable == 0) {
             return;
         }
@@ -5672,7 +5710,7 @@ void x2_sefGetKindMatrix(Matrix4 *dest, const void *unused, int matrixIndex, int
         return;
     }
     if (kind == 5) {
-        matrixTable = context->kind5Table->matrices;
+        matrixTable = context->kind5Table != 0 ? context->kind5Table->matrices : 0;
         if (matrixTable == 0) {
             return;
         }
@@ -5680,28 +5718,28 @@ void x2_sefGetKindMatrix(Matrix4 *dest, const void *unused, int matrixIndex, int
         return;
     }
     if (kind == 2) {
-        matrixTable = context->kind2Table->matrices;
+        matrixTable = context->kind2Table != 0 ? context->kind2Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex]);
             return;
         }
     }
     if (kind == 3) {
-        matrixTable = context->kind3Table->matrices;
+        matrixTable = context->kind3Table != 0 ? context->kind3Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex]);
             return;
         }
     }
     if (kind == 4) {
-        matrixTable = context->kind4Table->matrices;
+        matrixTable = context->kind4Table != 0 ? context->kind4Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex]);
             return;
         }
     }
     if (kind == 6) {
-        matrixTable = context->kind6Table->matrices;
+        matrixTable = context->kind6Table != 0 ? context->kind6Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex]);
             return;
@@ -5731,7 +5769,7 @@ void x2_sefGetKindMatrixSecondHalf(Matrix4 *dest, const void *unused, int matrix
         return;
     }
     if (kind == 0) {
-        matrixTable = context->kind0Table->matrices;
+        matrixTable = context->kind0Table != 0 ? context->kind0Table->matrices : 0;
         if (matrixTable == 0) {
             return;
         }
@@ -5739,7 +5777,7 @@ void x2_sefGetKindMatrixSecondHalf(Matrix4 *dest, const void *unused, int matrix
         return;
     }
     if (kind == 5) {
-        matrixTable = context->kind5Table->matrices;
+        matrixTable = context->kind5Table != 0 ? context->kind5Table->matrices : 0;
         if (matrixTable == 0) {
             return;
         }
@@ -5747,28 +5785,28 @@ void x2_sefGetKindMatrixSecondHalf(Matrix4 *dest, const void *unused, int matrix
         return;
     }
     if (kind == 2) {
-        matrixTable = context->kind2Table->matrices;
+        matrixTable = context->kind2Table != 0 ? context->kind2Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex + SEF_KIND_MATRIX_HALF]);
             return;
         }
     }
     if (kind == 3) {
-        matrixTable = context->kind3Table->matrices;
+        matrixTable = context->kind3Table != 0 ? context->kind3Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex + SEF_KIND_MATRIX_HALF]);
             return;
         }
     }
     if (kind == 4) {
-        matrixTable = context->kind4Table->matrices;
+        matrixTable = context->kind4Table != 0 ? context->kind4Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex + SEF_KIND_MATRIX_HALF]);
             return;
         }
     }
     if (kind == 6) {
-        matrixTable = context->kind6Table->matrices;
+        matrixTable = context->kind6Table != 0 ? context->kind6Table->matrices : 0;
         if (matrixTable != 0) {
             sefCopyKindMatrix(dest, &matrixTable[matrixIndex + SEF_KIND_MATRIX_HALF]);
             return;
@@ -7054,6 +7092,7 @@ int x2_sefIsFinishEffect(int effectKey) {
 int x2_sefIsFinishEffect2(int effectKey) {
     SefEffectRecord *table;
     SefEffectRecord *cursor;
+    int canonicalKey;
     int slot;
     int count;
 
@@ -7062,16 +7101,31 @@ int x2_sefIsFinishEffect2(int effectKey) {
     if (effectKey <= 0) {
         return 1;
     }
+    canonicalKey = x2_sefCanonicalEffectId(effectKey);
     if (x2_sefEffectRecordCount > 0) {
         cursor = table;
         for (slot = 0; slot < x2_sefEffectRecordCount; slot += 1) {
-            if (cursor->inUse != 0 && cursor->ownerKey == effectKey) {
+            if (cursor->inUse != 0 &&
+                (cursor->ownerKey == effectKey || x2_sefCanonicalEffectId(cursor->ownerKey) == canonicalKey)) {
                 count += 1;
             }
             cursor += 1;
         }
     }
     return count == 0;
+}
+
+int x2_sefHasEntryId(int entryId) {
+    SefEffectRecord *table;
+    int slot;
+
+    table = x2_sefGetScheduler();
+    for (slot = 0; slot < x2_sefEffectRecordCount; slot += 1) {
+        if (table[slot].inUse != 0 && table[slot].entryId == entryId) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /*

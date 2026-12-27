@@ -97,11 +97,11 @@ char *x2_vmKeyedEntryGet(SbThread *thread, int key) {
     struct SbImageHeader *table = x2_sb_deref(thread->image->keys);
     int index;
 
-    if ((key & VM_KEY_TAG_MASK) != VM_KEY_TAG_ENTRY) {
+    if ((key & VM_KEY_TAG_MASK) != VM_KEY_TAG_ENTRY || table == 0) {
         return 0;
     }
     index = key & ~VM_KEY_TAG_MASK;
-    if (!(index < table->entry)) {
+    if (index < 0 || !(index < table->entry)) {
         return 0;
     }
     return (char *)table + table->global_offset + ((int *)((char *)table + table->code_offset))[index];
@@ -234,6 +234,9 @@ int x2_thinkSet(SbThread *thread) {
         return 0;
     }
     unitOne = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unitOne == 0 || unitOne->stats == 0) {
+        return 0;
+    }
     unitFour = x2_unitPtrGet(x2_vmArgGet(thread, 4));
     argTwo = x2_vmArgGet(thread, 2);
     argThree = x2_vmArgGet(thread, 3);
@@ -253,6 +256,9 @@ int x2_thinkSet2(SbThread *thread) {
         return 0;
     }
     unitOne = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unitOne == 0 || unitOne->stats == 0) {
+        return 0;
+    }
     unitFour = x2_unitPtrGet(x2_vmArgGet(thread, 4));
     argTwo = x2_vmArgGet(thread, 2);
     argThree = x2_vmArgGet(thread, 3);
@@ -268,6 +274,9 @@ int x2_thinkSetEnd(SbThread *thread) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0) {
+        return 0;
+    }
     x2_thinkSendEnd(unit);
     return 1;
 }
@@ -289,6 +298,10 @@ int x2_atkTbl(SbThread *thread) {
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
     entryIndex = x2_vmArgGet(thread, 2);
     table = x2_vmEntryGet(thread, entryIndex);
+    if (unit == 0 || unit->stats == 0) {
+        table->count = 0;
+        return 0;
+    }
     return x2_atkTblBuild(unit, table, value);
 }
 
@@ -311,11 +324,17 @@ int x2_atkTblGet(SbThread *thread) {
 
 /* Returns the actor of unit argument 1 as a script value: its reference number (x2_sb_ref.h). */
 int x2_actorGet(SbThread *thread) {
+    BattleUnit *unit;
+
     if (x2_VM_PLUGIN_CNT_GET(thread) <= 0) {
         x2_sbSlotJumpRequest(thread, SB_JUMP_ARGUMENTS);
         return 0;
     }
-    return x2_sb_ref(x2_unitPtrGet(x2_vmArgGet(thread, 1))->unit);
+    unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->unit == 0) {
+        return 0;
+    }
+    return x2_sb_ref(unit->unit);
 }
 
 int x2_unitParaGet(SbThread *thread) {
@@ -327,6 +346,9 @@ int x2_unitParaGet(SbThread *thread) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->stats == 0) {
+        return 0;
+    }
     argTwo = x2_vmArgGet(thread, 2);
     return x2_unitParaFieldGet(unit, argTwo);
 }
@@ -341,6 +363,9 @@ int x2_unitParaSet(SbThread *thread) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->stats == 0) {
+        return 0;
+    }
     argTwo = x2_vmArgGet(thread, 2);
     argThree = x2_vmArgGet(thread, 3);
     x2_unitParaFieldSet(unit, argTwo, argThree);
@@ -393,6 +418,7 @@ int x2_createEffectPos(SbThread *thread) {
     Vector4 position;
     float zRaw;
     int positionKey;
+    int *pos;
     int argOne;
     int argTwo;
 
@@ -401,9 +427,13 @@ int x2_createEffectPos(SbThread *thread) {
         return 0;
     }
     positionKey = x2_vmArgGet(thread, 3);
-    position.x = (float)x2_effectPosGet(positionKey)[0] / 100.0f;
-    position.y = (float)x2_effectPosGet(positionKey)[1] / 100.0f;
-    zRaw = (float)x2_effectPosGet(positionKey)[2];
+    pos = x2_effectPosGet(positionKey);
+    if (pos == 0) {
+        return 0;
+    }
+    position.x = (float)pos[0] / 100.0f;
+    position.y = (float)pos[1] / 100.0f;
+    zRaw = (float)pos[2];
     position.w = 1.0f;
     position.z = zRaw / 100.0f;
     argOne = x2_vmArgGet(thread, 1);
@@ -435,6 +465,9 @@ int x2_unitStatGet(SbThread *thread) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->stats == 0) {
+        return 0;
+    }
     argTwo = x2_vmArgGet(thread, 2);
     argThree = x2_vmArgGet(thread, 3);
     return x2_calcStatGet(unit, argTwo, argThree);
@@ -450,6 +483,9 @@ int x2_unitStatSet(SbThread *thread) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->stats == 0) {
+        return 0;
+    }
     argTwo = x2_vmArgGet(thread, 2);
     argThree = x2_vmArgGet(thread, 3);
     x2_calcStatSet(unit, argTwo, argThree);
@@ -465,6 +501,9 @@ int x2_counterBoost(SbThread *thread) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->stats == 0) {
+        return 0;
+    }
     applied = x2_calcBoostChk(unit, 0);
     if (applied != 0) {
         x2_calcBoost(unit, 0);
@@ -484,6 +523,9 @@ int x2_boost(SbThread *thread) {
         return 0;
     }
     unit = x2_unitPtrGet(x2_vmArgGet(thread, 1));
+    if (unit == 0 || unit->stats == 0) {
+        return 0;
+    }
     applied = x2_calcBoostChk(unit, 1);
     if (applied != 0) {
         x2_calcBoost(unit, 1);

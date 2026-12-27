@@ -351,6 +351,7 @@ void x2_sefSetOwnerFlags(int owner, int flags);
 void x2_sefClearOwnerFlags(int owner, int mask);
 int x2_sefIsFinishEffect(int owner);
 int x2_sefIsFinishEffect2(int owner);
+int x2_sefHasEntryId(int entryId);
 int x2_sefSearchMapperIndex(int key);
 
 /* Geometry helpers of the effect scripts. */

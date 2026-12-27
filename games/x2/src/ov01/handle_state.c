@@ -18,6 +18,9 @@ int x2_handleStateSet(int handle) {
     int handleIndex;
     int slotOffset;
 
+    if (handle < HANDLE_BASE || handle >= HANDLE_BASE + HANDLE_SLOT_COUNT) {
+        return 0;
+    }
     handleIndex = handle - HANDLE_BASE;
     slotOffset = handleIndex * HANDLE_RECORD_SIZE;
     x2_handleSlots[handleIndex].state = 1;
@@ -26,7 +29,13 @@ int x2_handleStateSet(int handle) {
 
 /* Returns the state word of handle. */
 int x2_handleStateGet(unsigned int handle) {
-    return x2_handleSlots[handle - HANDLE_BASE].state;
+    unsigned int handleIndex;
+
+    if (handle < (unsigned int)HANDLE_BASE || handle >= (unsigned int)(HANDLE_BASE + HANDLE_SLOT_COUNT)) {
+        return 0;
+    }
+    handleIndex = handle - HANDLE_BASE;
+    return x2_handleSlots[handleIndex].state;
 }
 
 /* Starts the SE voice `code` tagged with voiceTag (the owner's handle, in the top byte). */

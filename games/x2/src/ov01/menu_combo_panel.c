@@ -117,6 +117,10 @@ void x2_menuComboPanelDraw(MenuState *sequence) {
     int titleWidth;
 
     if (sequence->owner != 0) {
+        slot = sequence->wait;
+        if (slot < 0 || slot >= 5) {
+            return;
+        }
         x = (int)sequence->slide.position.x;
         y = (int)sequence->slide.position.y;
         x2_menuTexFlush();
@@ -125,7 +129,6 @@ void x2_menuComboPanelDraw(MenuState *sequence) {
         x2_grGpInit(&packet);
         x2_menuPanelTexState(&packet);
         x2_grOpenSpr(&packet);
-        slot = sequence->wait;
         width = 37;
         x2_menuStatSprite(&packet, 0, y + 10, x + (x2_menuTimedTitleTable[slot].w + width) + 10, 10,
                        431 - (x + width + x2_menuTimedTitleTable[slot].w), 74);

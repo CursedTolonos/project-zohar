@@ -65,7 +65,7 @@ struct WarmOptions {
     int antialiasing = ZR_ANTIALIASING_OFF;
     int tone_mapping = ZR_TONE_MAPPING_CLASSIC;
     bool area = false;
-    bool helpers = true; /* copy_format, glow_copies, downsample_rgba8 */
+    bool helpers = true; /* copy_format, glow_copies, downsample_rgba8, picture_sample */
 };
 /* Precompiles the image/compute programs needed for opt without allocating full-size targets.
  * Calls between(user) after each newly built group when provided, stopping early if it returns
@@ -169,6 +169,12 @@ ZrGpuTexture **target_swap_scratch(ZrGpuDevice *gpu, State *state, int width, in
 /* Copies from to to (optionally restricted to rect = {x, y, w, h}): uses zr_gpu_copy /
  * zr_gpu_copy_rect when formats match, and a format-converting image pass otherwise. */
 bool copy_format(ZrGpuDevice *gpu, State *state, ZrGpuTexture *from, ZrGpuTexture *to, const int rect[4] = nullptr);
+
+/* The pixels of source that the points x, y .. x + width, y + height of a picture of space_width x
+ * space_height fall on (zr_target_pixel), one pixel for each point, in the source's format. Null when
+ * the pass cannot run. */
+ZrGpuTexture *sample(ZrGpuDevice *gpu, State *state, ZrGpuTexture *source, int space_width, int space_height, int x,
+                     int y, int width, int height);
 
 /* Reads RGBA8 pixels from a color texture of any supported format (RGBA8 directly, or RGBA16F via
  * a cached RGBA8 staging texture). */

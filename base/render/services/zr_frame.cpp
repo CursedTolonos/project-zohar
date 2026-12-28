@@ -5761,6 +5761,13 @@ int zr_target_read(ZrContext *c, int x, int y, int width, int height, void *rgba
      * that samples the picture pixel's own point. */
     if (width <= 0 || height <= 0 || x < 0 || y < 0 || x + width > space || y + height > ZR_GAME_HEIGHT)
         return Z_ERROR_RANGE;
+    /* The card picks the pixels, so that only they come back: the whole part of a supersampled
+     * target is hundreds of megabytes. Without the pass, all of the part is read below. */
+    if (!c->picture_state)
+        c->picture_state = zr_picture::create();
+    if (ZrGpuTexture *points =
+            zr_picture::sample(c->gpu, c->picture_state, target, space, ZR_GAME_HEIGHT, x, y, width, height))
+        return zr_picture::read_rgba8(c->gpu, c->picture_state, points, 0, 0, width, height, rgba_out);
     std::vector<int> columns(static_cast<size_t>(width)), rows(static_cast<size_t>(height));
     for (int i = 0; i < width; i++)
         columns[static_cast<size_t>(i)] = zr_target_pixel(x + i, space, tw);

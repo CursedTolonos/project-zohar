@@ -111,14 +111,27 @@ static inline float zgs_vec_int_lane(int32_t value) {
     return lane;
 }
 
+/* Sign-magnitude ordering of a 32-bit lane as the vector coprocessor's VMAX/VMIN compares it:
+ * positive and negative numbers (including denormals, wide exp=255 values, and raw integer bits
+ * carried in a vector) are ordered strictly by sign and magnitude without flushing denormals to
+ * zero, with -0 equal to +0. */
+static inline int32_t zgs_vec_sign_magnitude(uint32_t bits) {
+    int32_t mag = (int32_t)(bits & 0x7FFFFFFFu);
+    return (bits & 0x80000000u) ? -mag : mag;
+}
+
 /* The larger and the smaller of value and bound, with the coprocessor's comparison: value
  * is kept unless it compares below (or, for the minimum, above) the bound. */
 static inline float zgs_vec_max(float value, float bound) {
-    return value < bound ? bound : value;
+    uint32_t a = zgs_vec_float_bits(value);
+    uint32_t b = zgs_vec_float_bits(bound);
+    return zgs_vec_bits_float(zgs_vec_sign_magnitude(a) < zgs_vec_sign_magnitude(b) ? b : a);
 }
 
 static inline float zgs_vec_min(float value, float bound) {
-    return bound < value ? bound : value;
+    uint32_t a = zgs_vec_float_bits(value);
+    uint32_t b = zgs_vec_float_bits(bound);
+    return zgs_vec_bits_float(zgs_vec_sign_magnitude(b) < zgs_vec_sign_magnitude(a) ? b : a);
 }
 
 /* ---- Vectors ---- */

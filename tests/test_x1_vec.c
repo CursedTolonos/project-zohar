@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "engine/zgs_vec.h"
+#include "zohar/zrt.h"
 
 /* The game's port header, which the build puts in front of this file, sends printf to the
  * game log. This program prints to the standard output. */
@@ -133,6 +134,27 @@ static void test_scalar_rules(void) {
     CHECK(zgs_vec_quotient_root(-1.0f, 0.0f) == -FLT_MAX && zgs_vec_quotient_root(1.0f, -0.0f) == FLT_MAX);
     CHECK(zgs_vec_max(1.0f, 2.0f) == 2.0f && zgs_vec_max(3.0f, 2.0f) == 3.0f);
     CHECK(zgs_vec_min(1.0f, 2.0f) == 1.0f && zgs_vec_min(3.0f, 2.0f) == 2.0f);
+    CHECK(zgs_vec_max(-3.0f, -1.0f) == -1.0f && zgs_vec_min(-3.0f, -1.0f) == -3.0f);
+
+    /* VU0 VMAX/VMIN compare raw 32-bit sign-magnitude patterns without flushing denormals to zero,
+     * even while the console float mode (DAZ/FTZ) is active. */
+    {
+        uint32_t saved = zrt_float_mode_suspend();
+        zrt_float_mode_enter();
+        CHECK(zgs_vec_float_bits(zgs_vec_max(zgs_vec_bits_float(0x00000028u), 0.0f)) == 0x00000028u);
+        CHECK(zgs_vec_float_bits(zgs_vec_min(zgs_vec_bits_float(0x00000028u), 255.0f)) == 0x00000028u);
+        CHECK(zgs_vec_float_bits(zgs_vec_max(zgs_vec_bits_float(0x00000080u), 0.0f)) == 0x00000080u);
+        CHECK(zgs_vec_float_bits(zgs_vec_min(zgs_vec_bits_float(0x00000080u), 255.0f)) == 0x00000080u);
+        CHECK(zgs_vec_float_bits(zgs_vec_max(zgs_vec_bits_float(0x80000028u), 0.0f)) == 0x00000000u);
+        CHECK(zgs_vec_float_bits(zgs_vec_max(zgs_vec_bits_float(0x80000000u), 0.0f)) == 0x80000000u);
+        CHECK(zgs_vec_float_bits(zgs_vec_min(zgs_vec_bits_float(0x80000000u), 0.0f)) == 0x80000000u);
+        CHECK(zgs_vec_float_bits(zgs_vec_max(zgs_vec_bits_float(0x7FFFFFFFu), FLT_MAX)) == 0x7FFFFFFFu);
+        CHECK(zgs_vec_float_bits(zgs_vec_min(zgs_vec_bits_float(0x7FFFFFFFu), FLT_MAX)) == zgs_vec_float_bits(FLT_MAX));
+        CHECK(zgs_vec_float_bits(zgs_vec_max(zgs_vec_bits_float(0xFFFFFFFFu), -FLT_MAX)) ==
+              zgs_vec_float_bits(-FLT_MAX));
+        CHECK(zgs_vec_float_bits(zgs_vec_min(zgs_vec_bits_float(0xFFFFFFFFu), -FLT_MAX)) == 0xFFFFFFFFu);
+        zrt_float_mode_resume(saved);
+    }
 
     /* Fixed point. */
     CHECK(zgs_vec_to_fixed(1.9f, 0) == 1);

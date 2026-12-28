@@ -36,6 +36,7 @@ The program finds a game's descriptor by its id. The list of descriptors is `app
 | `autosave_write` | Writes the save data the game's save screen would write into the autosave slot of its store and leaves the game's state as it was. Returns `Z_OK` or the error. Null for a game without the automatic save |
 | `converter` | The game's converter: how its discs become its packs (see [The converter](#the-converter)) |
 | `modding` | What the mod support needs of the game's files: its containers, the twins of changed files and its editable forms (see [The modding hooks](#the-modding-hooks)). Null for a game without mods |
+| `abilities_to_set` | True for a game in which some learned abilities do nothing until they are set in a menu. While a game without them runs, the settings lists leave out `field.auto_set` |
 
 | Field of `ZGameDiscSpec` | Meaning |
 | --- | --- |

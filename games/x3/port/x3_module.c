@@ -259,4 +259,5 @@ const ZGameModule x3_game_module = {
     ZGAME_PICTURE_REFLECTIONS | ZGAME_PICTURE_GLOW,
     &x3_achievements,
     x3_debug_in_cutscene_view,
+    false, /* abilities_to_set */
 };

@@ -244,6 +244,15 @@ int main(int argc, char **argv) {
         ZTEST_CHECK(!has_row(rows, n, field_options.quick_heal_notice));
         ZTEST_CHECK(!has_row(rows, n, field_options.quick_heal_confirm));
         ZTEST_CHECK(has_row(rows, n, field_options.auto_set));
+        /* A game without abilities to set leaves the option out. */
+        zsettings_set_abilities_to_set(false);
+        n = zsettings_page_rows(r, gameplay_tab, rows, 64);
+        ZTEST_CHECK(!zsettings_listed(field_options.auto_set));
+        ZTEST_CHECK(!has_row(rows, n, field_options.auto_set));
+        ZTEST_CHECK(has_row(rows, n, field_options.fast_text));
+        zsettings_set_abilities_to_set(true);
+        n = zsettings_page_rows(r, gameplay_tab, rows, 64);
+        ZTEST_CHECK(has_row(rows, n, field_options.auto_set));
     }
     zcfg_set_bool(autosave_options.enabled, false);
     ZTEST_CHECK(!zsettings_enabled(r, autosave_options.minutes) && !zsettings_enabled(r, autosave_options.notice));

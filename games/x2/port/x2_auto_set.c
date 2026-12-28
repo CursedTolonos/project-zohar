@@ -18,6 +18,8 @@ int x2_auto_set_skill(PartyMember *member, int record) {
     const ZGameRunArgs *session = x2_session();
     int places;
 
+    if (!member || !member->buffer || record < 0 || record >= 128)
+        return 0;
     if (!session || !session->auto_set_on || !session->auto_set_on(session->service_user))
         return 0;
     if (member->id < 1 || member->id > CHARACTER_ID_LAST || x2_selectionRecordTable[record].kind != KIND_EQUIP_LIST ||

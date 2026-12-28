@@ -239,8 +239,8 @@ void add_layout(SettingsRows *s, std::vector<SettingsRow> *rows, const char *con
         if (**layout == '#')
             rows->push_back(named_row(SETTINGS_ROW_HEAD, *layout + 1));
         else if (ZcfgOption *o = zcfg_find(s->registry, *layout)) {
-            /* Respect game-specific picture additions (e.g. hide glow options in Episode I in-game). */
-            if (layout == kGraphics && !zsettings_listed(o))
+            /* Leave out what does nothing in the running game (e.g. the glow options in Episode I). */
+            if ((layout == kGraphics || layout == kField) && !zsettings_listed(o))
                 continue;
             rows->push_back(option_row(o));
         }

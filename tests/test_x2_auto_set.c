@@ -107,6 +107,10 @@ static void test_rules(void) {
     ZTEST_CHECK_EQ(x2_battleSlotGet(1)->effectCode[3], x2_selectionRecordTable[RECORD_SKILL_5].dispatch_value);
     ZTEST_CHECK(taken.entries[0] == RECORD_SKILL && taken.entries[1] == RECORD_SKILL_2 &&
                 taken.entries[2] == RECORD_SKILL_3);
+    /* No member, and records outside the table. */
+    ZTEST_CHECK_EQ(x2_auto_set_skill(NULL, RECORD_SKILL), 0);
+    ZTEST_CHECK_EQ(x2_auto_set_skill(&member, -1), 0);
+    ZTEST_CHECK_EQ(x2_auto_set_skill(&member, 128), 0);
     /* An E.S. unit keeps accessories in its places. */
     clear_member(11);
     ZTEST_CHECK_EQ(take_and_set(RECORD_SKILL), 0);

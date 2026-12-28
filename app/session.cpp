@@ -1911,8 +1911,9 @@ int app_run_session(const AppArgs &args) {
     /* From here on every change of a setting is written at once, so that a crash loses none. The
      * command line's settings are held for the run and do not reach the file (display.h). */
     s.autosave = settings_autosave_start(settings, settings_path);
-    /* The lists leave out the options of the picture additions the game does not call for. */
+    /* The lists leave out the options that would do nothing in this game. */
     zsettings_set_picture_additions(game->picture_additions);
+    zsettings_set_abilities_to_set(game->abilities_to_set);
     detectors_set_settings(s.autosave);
     /* The settings over the game. */
     if (s.overlay) {

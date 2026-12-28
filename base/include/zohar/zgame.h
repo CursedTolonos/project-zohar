@@ -603,6 +603,9 @@ typedef struct ZGameModule {
      * pre-rendered movie): video.cutscene_aspect applies while it is. Main thread. Null for a
      * game without in-engine cutscenes. */
     bool (*in_cutscene_view)(void);
+    /* True for a game in which some learned abilities do nothing until they are set in a menu. While a
+     * game without them runs, the settings lists leave out field.auto_set. */
+    bool abilities_to_set;
 } ZGameModule;
 
 ZOHAR_EXTERN_C_END

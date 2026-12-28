@@ -724,7 +724,7 @@
 "settings.field.fast_text.label" = "Finish text on press"
 "settings.field.fast_text" = "Pressing Confirm while dialogue or tutorial text is typing immediately reveals the rest of the current page instead of waiting, without advancing to the next page on the same press."
 "settings.field.auto_set.label" = "Set learned abilities"
-"settings.field.auto_set" = "An ability that a character learns is set by itself when it fits in a free slot, so that it can be used without a visit to its menu. What is already set is never replaced: with no room, the new ability waits in its menu as usual.\nEpisode I: skills, ethers and tech attacks. Episode II: skills. In Episode III every learned ability works at once, so this changes nothing there."
+"settings.field.auto_set" = "An ability that a character learns is set by itself when it fits in a free slot, so that it can be used without a visit to its menu. What is already set is never replaced: with no room, the new ability waits in its menu as usual.\nEpisode I: skills, ethers and tech attacks. Episode II: skills. Episode III does not need it: every learned ability works at once."
 "settings.field.quick_heal.label" = "Quick heal in the field"
 "settings.field.quick_heal" = "Pressing R3 (F on keyboard by default, remappable in Controls) while in control in the field heals every party member to maximum HP.\nUses field-usable medicinal items and party healing skills according to the priority chosen below."
 "settings.field.quick_heal_priority.label" = "Quick heal priority"

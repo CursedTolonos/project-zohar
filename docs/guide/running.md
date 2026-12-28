@@ -495,7 +495,7 @@ In Episodes I and II some abilities do nothing after a character learns them unt
 
 - **Episode I.** Skills when they are extracted, in the three skill slots. Ethers when they are evolved, transferred (for the character who receives them) or given by the story, while the total weight stays within 12. Tech attacks when they are learned at a new level, from the story or from a mail, in an empty slot of the right range. The normal tech slots are nearly all filled from the start, so most new tech attacks still have to be set by hand, and raising the speed of a tech attack does not set it.
 - **Episode II.** Skills of the skill tree that go in the equip list, in its three places, or four once the character has the skill that adds one. The other skills and the ethers of the tree work as soon as they are learned.
-- **Episode III.** Every learned ability works at once, so the option changes nothing.
+- **Episode III.** Every learned ability works at once, so the option is left out of the settings while this episode runs.
 
 The interface language does not apply inside the games: their screens, the autosave entry included, are in English.
 

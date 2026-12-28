@@ -214,7 +214,7 @@ When the window's surface changes under the device (a resize, a change of displa
 
 ## Picture reads and captures
 
-Reads wait for the submitted frames and return RGBA bytes row by row from the top. `zr_target_read` is for the game's own reads of its picture, in picture pixels whatever the internal resolution. `zr_target_read_from` and `zr_target_size` address a source in its own pixels:
+Reads wait for the submitted frames and return RGBA bytes row by row from the top. `zr_target_read` is for the game's own reads of its picture, in picture pixels whatever the internal resolution. At a raised resolution the card first picks those pixels into a small texture (`picture_sample` in `picture.wgsl`), so that a read costs what the picture's own size costs and not what the target's does: the part of a supersampled 4K target would be hundreds of megabytes, and the game waits for it. `zr_target_read_from` and `zr_target_size` address a source in its own pixels:
 
 | Source | What it reads |
 | --- | --- |

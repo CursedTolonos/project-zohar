@@ -2213,6 +2213,21 @@ fn copy_format(in: ImageOut) -> @location(0) vec4f {
     return clamp(textureLoad(copy_source, clamp(p, vec2i(0), last), 0), vec4f(0.0), vec4f(1.0));
 }
 
+// ---- program picture_sample
+// The pixels the game's own picture points fall on, one for each point: the pixel of point k along a
+// side is floor(k * target / space + 1/2) (zr_target_pixel), taken as it is.
+// p[0].xy: the target's size, p[0].zw: the picture's size in its own units, p[1].xy: the first point.
+@group(0) @binding(2) var sample_source: texture_2d<f32>;
+
+@fragment
+fn picture_sample(in: ImageOut) -> @location(0) vec4f {
+    let size = vec2u(u.p[0].xy);
+    let space = vec2u(u.p[0].zw);
+    let point = vec2u(u.p[1].xy) + vec2u(floor(in.position.xy));
+    let p = (2u * point * size + space) / (2u * space);
+    return textureLoad(sample_source, vec2i(min(p, size - vec2u(1u))), 0);
+}
+
 // ---- program tonemap
 // Maps the HDR RGBA16F target (extended sRGB working space, values >= 0, highlights > 1) into
 // display sRGB [0, 1] (SDR) or extended sRGB preserving HDR headroom up to hdr_peak (HDR scRGB

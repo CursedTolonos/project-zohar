@@ -273,6 +273,42 @@ static void draw_offset_copy() {
     zr_frame_submit(f);
 }
 
+/* The game's own reads of its picture (zr_target_read): the whole picture and a part of it hold, for
+ * each picture pixel, the target pixel that zr_target_pixel names, byte for byte. The picture is
+ * tiled with the sheet at one texel per picture pixel, so that a pixel taken one column or row
+ * aside shows another color wherever a texel begins. space is the picture's width in its units. */
+static void check_game_read(ZrImage *image, int space) {
+    ZrFrame *f = begin_black();
+    ZrState state;
+    zr_state_default(&state);
+    state.texture.kind = ZR_TEXTURE_IMAGE;
+    state.texture.image = image;
+    state.texture_alpha = 0;
+    state.texture_function = ZR_TFX_DECAL;
+    zr_2d_set_state(f, &state);
+    const int left = (space - ZR_GAME_WIDTH) / 2;
+    for (int y = 0; y < ZR_GAME_HEIGHT; y += 64)
+        for (int x = -((left + 63) / 64) * 64; x < ZR_GAME_WIDTH + left; x += 64)
+            sprite(f, x * 16, y * 16, (x + 64) * 16, (y + 64) * 16, rgba(128, 128, 128, 128));
+    zr_frame_submit(f);
+    const Picture p = read_frame();
+    const int parts[][4] = {{0, 0, space, ZR_GAME_HEIGHT}, {37, 21, 200, 101}, {space - 1, ZR_GAME_HEIGHT - 1, 1, 1}};
+    for (const int *r : parts) {
+        std::vector<uint8_t> read(static_cast<size_t>(r[2]) * r[3] * 4);
+        ZTEST_CHECK_EQ(zr_target_read(ctx, r[0], r[1], r[2], r[3], read.data()), Z_OK);
+        int wrong = 0;
+        for (int y = 0; y < r[3]; y++)
+            for (int x = 0; x < r[2]; x++) {
+                const int tx = zr_target_pixel(r[0] + x, space, p.width);
+                const int ty = zr_target_pixel(r[1] + y, ZR_GAME_HEIGHT, p.height);
+                if (std::memcmp(&read[(static_cast<size_t>(y) * r[2] + x) * 4], p.at(tx, ty), 4) != 0 && wrong++ < 4)
+                    std::fprintf(stderr, "  read: point (%d,%d) is not target pixel (%d,%d)\n", r[0] + x, r[1] + y, tx,
+                                 ty);
+            }
+        ZTEST_CHECK_EQ(wrong, 0);
+    }
+}
+
 /* The first and the last lit column of a row between x0 and x1, or -1 for none. */
 static void lit_run(const Picture &p, int y, int x0, int x1, int *first, int *last) {
     *first = *last = -1;
@@ -290,7 +326,7 @@ static void lit_run(const Picture &p, int y, int x0, int x1, int *first, int *la
  * whole wide picture, so a stripe beyond the original's picture on each side lands on its own
  * columns again (with the frame's anchor in the middle it landed narrowed into the middle 512
  * units). lines is 0 for the original size. */
-static void check_wide_copy(int lines) {
+static void check_wide_copy(int lines, ZrImage *frame_sheet) {
     ZrPresentOptions present = {
         ZR_SCALE_FIT, ZR_PRESENT_LINEAR, ZR_VSYNC_OFF, ZR_ASPECT_4_3, ZR_LINE_BLEND_GAME, 0, 0, 0, 0};
     present.picture_width = zr_picture_width_for(64, 27);
@@ -338,6 +374,7 @@ static void check_wide_copy(int lines) {
         ZTEST_CHECK(std::abs(first_after - first_before) <= slack);
         ZTEST_CHECK(std::abs(last_after - last_before) <= slack);
     }
+    check_game_read(frame_sheet, present.picture_width);
     present.picture_width = 0;
     zr_context_set_present(ctx, &present);
     zr_context_set_resolution(ctx, ZR_RESOLUTION_ORIGINAL, ZR_RESOLUTION_ORIGINAL);
@@ -434,6 +471,8 @@ static void check_size(int lines, ZrImage *image, ZrImage *frame_sheet) {
         }
     ZTEST_CHECK_EQ(wrong, 0);
 
+    check_game_read(frame_sheet, ZR_GAME_WIDTH);
+
     /* The copy one picture pixel aside: its edge moves from x 200 to 201, which is about
      * width / 512 target pixels. */
     draw_offset_copy();
@@ -489,8 +528,8 @@ static bool run_backend(const std::string &backend) {
     const int sizes[] = {0, 240, 480, 720, 1080, 1440, 2160};
     for (int lines : sizes)
         check_size(lines, image, frame_sheet);
-    check_wide_copy(0);
-    check_wide_copy(1080);
+    check_wide_copy(0, frame_sheet);
+    check_wide_copy(1080, frame_sheet);
     /* Sizes that are not of the list: a window of odd proportions with the picture stretched. */
     ZrPresentOptions present = {ZR_SCALE_STRETCH, ZR_PRESENT_LINEAR, ZR_VSYNC_OFF, ZR_ASPECT_4_3, ZR_LINE_BLEND_GAME, 0, 0, 0, 0};
     zr_context_set_present(ctx, &present);

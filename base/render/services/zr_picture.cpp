@@ -163,6 +163,10 @@ struct State {
     ZrGpuTexture *area_picture = nullptr;
     /* The part of a picture brought down by the same filter (area_reduce). */
     ZrGpuTexture *area_part = nullptr;
+    /* The pixels of a picture that a read of the game takes (sample), one for each point. */
+    ZrGpuTexture *sampled = nullptr;
+    bool sample_tried[2] = {};
+    ZrGpuImageProgram *sample_prog[2] = {};
     /* The anti-aliasing: SMAA's programs, its lookup textures (made once), the copy of the picture
      * its blend reads, its edges and its weights. */
     bool smaa_tried = false;
@@ -256,6 +260,7 @@ void destroy(ZrGpuDevice *gpu, State *s) {
     release_antialias(gpu, s);
     free_texture(gpu, s->area_picture);
     free_texture(gpu, s->area_part);
+    free_texture(gpu, s->sampled);
     free_texture(gpu, s->smaa_area);
     free_texture(gpu, s->smaa_search);
     for (ZrGpuImageCompute *c :
@@ -267,9 +272,9 @@ void destroy(ZrGpuDevice *gpu, State *s) {
                                  s->downsample_rgba8, s->area, s->smaa_edges, s->smaa_weights, s->taa_resolve})
         zr_gpu_image_program_destroy(gpu, p);
     for (int f = 0; f < 2; f++) {
-        for (ZrGpuImageProgram *p : {s->occ_apply[f], s->glow_apply[f], s->glow_apply_fast[f], s->glow_light[f],
-                                     s->copies[f], s->copy_format_prog[f], s->tonemap_prog[f], s->smaa_blend[f],
-                                     s->taa_apply[f]})
+        for (ZrGpuImageProgram *p :
+             {s->occ_apply[f], s->glow_apply[f], s->glow_apply_fast[f], s->glow_light[f], s->copies[f],
+              s->copy_format_prog[f], s->sample_prog[f], s->tonemap_prog[f], s->smaa_blend[f], s->taa_apply[f]})
             zr_gpu_image_program_destroy(gpu, p);
     }
     delete s;
@@ -517,6 +522,15 @@ void ensure_copy_format_program(ZrGpuDevice *gpu, State *s, int to_fmt) {
     }
 }
 
+void ensure_sample_program(ZrGpuDevice *gpu, State *s, int fmt) {
+    const int fmt_idx = fmt == ZR_GPU_FORMAT_RGBA16F ? 1 : 0;
+    if (!s->sample_tried[fmt_idx]) {
+        s->sample_tried[fmt_idx] = true;
+        s->sample_prog[fmt_idx] = make_program(gpu, "picture_sample", fmt, ZR_GPU_IMAGE_REPLACE,
+                                               {ZR_GPU_IMAGE_UNFILTERED}, ZR_GPU_TIMED_FLAT);
+    }
+}
+
 void ensure_downsample_program(ZrGpuDevice *gpu, State *s) {
     if (!s->downsample_tried) {
         s->downsample_tried = true;
@@ -559,6 +573,7 @@ int prepare(ZrGpuDevice *gpu, State *s, const WarmOptions &opt, bool (*between)(
                 if (opt.target_format != ZR_GPU_FORMAT_RGBA8)
                     ensure_copies_program(gpu, s, ZR_GPU_FORMAT_RGBA8);
                 ensure_downsample_program(gpu, s);
+                ensure_sample_program(gpu, s, opt.target_format);
             }))
             return zr_gpu_image_program_count(gpu) - start;
     }
@@ -1268,6 +1283,33 @@ bool copy_format(ZrGpuDevice *gpu, State *s, ZrGpuTexture *from, ZrGpuTexture *t
     if (!s->copy_format_prog[fmt_idx])
         return false;
     return zr_gpu_image_pass_rect(gpu, s->copy_format_prog[fmt_idx], to, &from, nullptr, 0, rect);
+}
+
+ZrGpuTexture *sample(ZrGpuDevice *gpu, State *s, ZrGpuTexture *source, int space_width, int space_height, int x, int y,
+                     int width, int height) {
+    if (!gpu || !s || !source || width <= 0 || height <= 0)
+        return nullptr;
+    const int fmt = zr_gpu_texture_format(source);
+    const int fmt_idx = fmt == ZR_GPU_FORMAT_RGBA16F ? 1 : 0;
+    ensure_sample_program(gpu, s, fmt);
+    if (!s->sample_prog[fmt_idx])
+        return nullptr;
+    if (s->sampled) {
+        int w = 0, h = 0;
+        zr_gpu_texture_size(s->sampled, &w, &h);
+        if (w != width || h != height || zr_gpu_texture_format(s->sampled) != fmt)
+            free_texture(gpu, s->sampled);
+    }
+    if (!s->sampled)
+        s->sampled = zr_gpu_texture_try_create(gpu, width, height, fmt,
+                                               ZR_GPU_USAGE_TARGET | ZR_GPU_USAGE_SAMPLED | ZR_GPU_USAGE_COPY_SOURCE);
+    if (!s->sampled)
+        return nullptr;
+    int sw = 0, sh = 0;
+    zr_gpu_texture_size(source, &sw, &sh);
+    float p[64] = {static_cast<float>(sw),           static_cast<float>(sh), static_cast<float>(space_width),
+                   static_cast<float>(space_height), static_cast<float>(x),  static_cast<float>(y)};
+    return zr_gpu_image_pass(gpu, s->sample_prog[fmt_idx], s->sampled, &source, p, sizeof(p)) ? s->sampled : nullptr;
 }
 
 int read_rgba8(ZrGpuDevice *gpu, State *s, ZrGpuTexture *from, int x, int y, int width, int height, void *rgba_out) {

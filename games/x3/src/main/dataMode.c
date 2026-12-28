@@ -1,4 +1,5 @@
 #include "common.h"
+#include <stdlib.h>
 #include "main/databaseContext.h"
 #include "x3_text.h"
 #include "main/fontQueue.h"
@@ -40,6 +41,8 @@
 #include "main/sineWaves.h"
 #include "main/listCursor.h"
 #include "x3_frame.h"
+#include "zohar/zlog.h"
+#include "zohar/zsv_picture.h"
 
 extern s32 (*x3_gRenderCallback)(void);
 s32 x3_battleHudBenchOpen(void);
@@ -167,7 +170,18 @@ unsigned char x3_stateKeyTableRoot[0x8000];
 /* Loads the state key table (XC load key 0x0900000A) into stateKeyTableRoot and waits for the queue to drain. */
 void x3_tableSubmitRequest(void) {
     XcLoadCommand packet;
+    char path[0x80];
+    s32 fileSize;
 
+    memset(x3_stateKeyTableRoot, 0, sizeof(x3_stateKeyTableRoot));
+    if (x3_xcKeyBuildFilePath(path, 0x0900000A) != 0) {
+        fileSize = x3_xglCdGetAlignedFileSize(path);
+        if (fileSize < 0 || (size_t)fileSize > sizeof(x3_stateKeyTableRoot)) {
+            zlog_write(zlog_channel("x3"), ZLOG_WARN, "data mode table %s size %d does not fit buffer (%u bytes)", path,
+                       fileSize, (unsigned int)sizeof(x3_stateKeyTableRoot));
+            return;
+        }
+    }
     x3_xcBlockClear(&packet);
     packet.key = 0x0900000A;
     packet.buffer = x3_stateKeyTableRoot;
@@ -263,10 +277,22 @@ typedef struct SlotRecord {
 
 /* Fills record with the keys and words of slot slotNumber of group groupId (8 words per slot). */
 void x3_groupSlotKeyRecordFill(SlotRecord *record, s32 groupId, s32 slotNumber) {
+    s32 tableWordIndex;
+    s32 recordOffset;
     s32 slotKeyOffset;
     u8 *groupSlotKeyTable;
 
-    groupSlotKeyTable = &x3_stateKeyTableRoot[x3_tableGetWord(x3_stateKeyTableRoot, (groupId * 2) + 1)];
+    memset(record, 0, sizeof(*record));
+    tableWordIndex = (groupId * 2) + 1;
+    if (groupId < 0 || slotNumber < 0 || (size_t)tableWordIndex * 4u + 4u > sizeof(x3_stateKeyTableRoot)) {
+        return;
+    }
+    recordOffset = x3_tableGetWord(x3_stateKeyTableRoot, tableWordIndex);
+    if (recordOffset < 0 || (size_t)recordOffset >= sizeof(x3_stateKeyTableRoot) ||
+        (size_t)slotNumber >= (sizeof(x3_stateKeyTableRoot) - (size_t)recordOffset) / 32u) {
+        return;
+    }
+    groupSlotKeyTable = &x3_stateKeyTableRoot[recordOffset];
     slotKeyOffset = slotNumber * 8;
     record->eventName = x3_tableResolveEntry(groupSlotKeyTable, slotKeyOffset + 1);
     record->sceneName = x3_tableResolveEntry(groupSlotKeyTable, slotKeyOffset + 2);
@@ -321,6 +347,7 @@ MemoryCodeEventBlock x3_gMemoryCodeEventBlockSet;
 void x3_memoryCodeBuildEvents(s32 groupId) {
     u8 *record;
     u8 *cursor;
+    u8 *tableEnd = x3_stateKeyTableRoot + sizeof(x3_stateKeyTableRoot);
     s32 recordOffset;
     s32 recordIndex;
     s32 hitCount;
@@ -328,26 +355,35 @@ void x3_memoryCodeBuildEvents(s32 groupId) {
 
     recordIndex = 0;
     hitCount = 0;
-    recordOffset = x3_tableGetWord(x3_stateKeyTableRoot, groupId * 2 + 1);
     MCE.slotCount = 0;
-    record = &x3_stateKeyTableRoot[recordOffset];
     MCE.ordinal = 0;
     memset(MCE.slots, -1, sizeof(MCE.slots));
+    if (groupId < 0 || (size_t)(groupId * 2 + 1) * 4u + 4u > sizeof(x3_stateKeyTableRoot)) {
+        return;
+    }
+    recordOffset = x3_tableGetWord(x3_stateKeyTableRoot, groupId * 2 + 1);
+    if (recordOffset < 0 || (size_t)recordOffset + 0x20u > sizeof(x3_stateKeyTableRoot)) {
+        return;
+    }
+    record = &x3_stateKeyTableRoot[recordOffset];
     if ((s8)record[0] == 0x45 && (s8)record[1] == 0x56 && (s8)record[2] == 0x45) {
         cursor = record;
         for (;;) {
             slotKeyBase = recordIndex * 8;
             recordIndex++;
             if (x3_tableResolveEntry(record, slotKeyBase + 1)) {
-                MCE.slots[hitCount] = MCE.ordinal;
-                hitCount++;
-                MCE.slotCount++;
+                if (hitCount < 19) {
+                    MCE.slots[hitCount] = MCE.ordinal;
+                    hitCount++;
+                    MCE.slotCount++;
+                }
             }
             if (x3_tableResolveEntry(record, slotKeyBase + 2)) {
                 MCE.ordinal++;
             }
             cursor += 0x20;
-            if (!((s8)cursor[0] == 0x45 && (s8)cursor[1] == 0x56 && (s8)cursor[2] == 0x45)) {
+            if (cursor + 0x20 > tableEnd ||
+                !((s8)cursor[0] == 0x45 && (s8)cursor[1] == 0x56 && (s8)cursor[2] == 0x45)) {
                 break;
             }
         }
@@ -363,7 +399,10 @@ void x3_memoryCodeCountUnlockedEvents(void) {
 
     pendingSlotCount = (s8)MCE.slotCount;
     MCE.slotCount = 0;
-    for (slotIndex = 1; slotIndex < pendingSlotCount + 1; slotIndex++) {
+    for (slotIndex = 1; slotIndex < pendingSlotCount + 1 && slotIndex < 20; slotIndex++) {
+        if (MCE.slots[slotIndex] <= 0) {
+            continue;
+        }
         x3_groupSlotKeyRecordFill(&slotAttributes, MCE.chapterRow + 2, MCE.slots[slotIndex] - 1);
         if (x3_gDataModeScreen.progressValue >= slotAttributes.unlockLimit) {
             MCE.slotCount++;
@@ -1209,25 +1248,61 @@ void x3_modelViewerScreenUpdateTick(void) {
     x3_modelViewerUpdate();
 }
 
+/* Default sizes of the Data mode JPEG source and destination pool blocks, and overflow fallback
+ * buffers for patched/modified discs whose thumbnails exceed the original sizes or dimensions. */
+#define DATA_MODE_JPEG_SOURCE_SIZE 0x9800
+#define DATA_MODE_JPEG_DEST_SIZE 0x25000
+#define DATA_MODE_JPEG_SOURCE_MAX (16 * 1024 * 1024)
+#define DATA_MODE_JPEG_DIM_MAX 1024
+
+static u8 *gDataModeExtraJpegSource;
+static size_t gDataModeExtraJpegSourceCapacity;
+static u8 *gDataModeExtraJpegDest;
+static size_t gDataModeExtraJpegDestCapacity;
+static u8 *gDataModeActiveJpegSource;
+static size_t gDataModeActiveJpegSourceBytes;
+static u8 *gDataModeDecodedBuffer;
+static s32 gDataModeDecodedWidth;
+static s32 gDataModeDecodedHeight;
+
 /* Allocates the JPEG source (0x9800 bytes) and destination (0x25000 bytes) pool blocks into the Data mode state. */
 void x3_allocateBuffers(void) {
-    x3_gDataModeScreen.jpegSource = x3_poolBlockAlloc(0x9800);
-    x3_gDataModeScreen.jpegDestination = x3_poolBlockAlloc(0x25000);
+    x3_gDataModeScreen.jpegSource = x3_poolBlockAlloc(DATA_MODE_JPEG_SOURCE_SIZE);
+    x3_gDataModeScreen.jpegDestination = x3_poolBlockAlloc(DATA_MODE_JPEG_DEST_SIZE);
+    gDataModeActiveJpegSource = 0;
+    gDataModeActiveJpegSourceBytes = 0;
+    gDataModeDecodedBuffer = 0;
+    gDataModeDecodedWidth = 0;
+    gDataModeDecodedHeight = 0;
 }
 
 /* Clears the JPEG source and destination buffers and frees the destination (and then the source) if set. */
 s32 x3_jpegBuffersRelease(void) {
     DataModeState *screenState = &x3_gDataModeScreen;
 
-    memset(screenState->jpegSource, 0, 0x9800);
-    memset(screenState->jpegDestination, 0, 0x25000);
-    if (screenState->jpegDestination != 0) {
-        x3_poolBlockFree(screenState->jpegDestination);
-        if (screenState->jpegDestination != 0) {
-            x3_poolBlockFree(screenState->jpegSource);
-            return 0;
-        }
+    if (screenState->jpegSource != 0) {
+        memset(screenState->jpegSource, 0, DATA_MODE_JPEG_SOURCE_SIZE);
     }
+    if (screenState->jpegDestination != 0) {
+        memset(screenState->jpegDestination, 0, DATA_MODE_JPEG_DEST_SIZE);
+        x3_poolBlockFree(screenState->jpegDestination);
+        screenState->jpegDestination = 0;
+    }
+    if (screenState->jpegSource != 0) {
+        x3_poolBlockFree(screenState->jpegSource);
+        screenState->jpegSource = 0;
+    }
+    free(gDataModeExtraJpegSource);
+    gDataModeExtraJpegSource = 0;
+    gDataModeExtraJpegSourceCapacity = 0;
+    free(gDataModeExtraJpegDest);
+    gDataModeExtraJpegDest = 0;
+    gDataModeExtraJpegDestCapacity = 0;
+    gDataModeActiveJpegSource = 0;
+    gDataModeActiveJpegSourceBytes = 0;
+    gDataModeDecodedBuffer = 0;
+    gDataModeDecodedWidth = 0;
+    gDataModeDecodedHeight = 0;
     return 0;
 }
 
@@ -1717,31 +1792,41 @@ s32 x3_memoryCodePictureRead(s32 recordNumber);
 void x3_memoryCodePictureSelect(void) {
     SlotRecord slotAttributes;
     s32 groupId;
+    s32 eventPos;
     s32 sceneCursorStart;
     s32 sceneCursorEnd;
     s32 previousSlotFlag;
     s32 slotFlag;
 
     groupId = MCE.chapterRow + 2;
+    eventPos = x3_listCursorGetPosition(&MCE.eventCursor);
+    if (MCE.slotCount <= 0 || eventPos < 0 || eventPos >= 20 || MCE.slots[eventPos] < 0) {
+        MCE.jpegDecodeStatus = -1;
+        return;
+    }
     if (MCE.stateA != 0) {
-        if (MCE.eventShown != x3_listCursorGetPosition(&MCE.eventCursor)) {
-            x3_groupSlotKeyRecordFill(&slotAttributes, groupId, MCE.slots[x3_listCursorGetPosition(&MCE.eventCursor)]);
+        if (MCE.eventShown != eventPos) {
+            x3_groupSlotKeyRecordFill(&slotAttributes, groupId, MCE.slots[eventPos]);
             MCE.flagsNow = slotAttributes.pictureWord;
         }
     } else {
-        if (MCE.eventShown != x3_listCursorGetPosition(&MCE.eventCursor)) {
-            x3_groupSlotKeyRecordFill(&slotAttributes, groupId, MCE.slots[x3_listCursorGetPosition(&MCE.eventCursor)]);
+        if (MCE.eventShown != eventPos) {
+            x3_groupSlotKeyRecordFill(&slotAttributes, groupId, MCE.slots[eventPos]);
             MCE.flagsNow = slotAttributes.pictureWord;
         }
         if (MCE.sceneShown != x3_listCursorGetPosition(&MCE.sceneCursor)) {
             sceneCursorStart = x3_listCursorGetWindowStart(&MCE.sceneCursor);
             sceneCursorEnd = x3_listCursorGetRow(&MCE.sceneCursor);
             if (sceneCursorEnd == 0) {
-                x3_groupSlotKeyRecordFill(&slotAttributes, groupId, MCE.slots[x3_listCursorGetPosition(&MCE.eventCursor)]);
+                x3_groupSlotKeyRecordFill(&slotAttributes, groupId, MCE.slots[eventPos]);
                 MCE.flagsNow = slotAttributes.pictureWord;
             } else {
-                x3_groupSlotKeyRecordFill(&slotAttributes, groupId, MCE.seedFirst + sceneCursorEnd + sceneCursorStart - 1);
-                MCE.flagsNow = slotAttributes.startWord;
+                s32 sceneSlot = MCE.seedFirst + sceneCursorEnd + sceneCursorStart - 1;
+
+                if (sceneSlot >= 0) {
+                    x3_groupSlotKeyRecordFill(&slotAttributes, groupId, sceneSlot);
+                    MCE.flagsNow = slotAttributes.startWord;
+                }
             }
         }
     }
@@ -2047,12 +2132,42 @@ s32 x3_masterFlagIsSet(void) {
     return x3_gameClearedTest() != 0;
 }
 
+static char gMemoryCodePicturePath[128];
+static char gMemoryCodePictureNumberText[16];
+static const char gMemoryCodePictureNumberFormat[8] = "%04d";
+static const char gMemoryCodePicturePathPrefix[] = "jpg\\mcimg_";
+static const char gMemoryCodePictureExtension[16] = ".jpg";
+
+static u8 *dataModeEnsureDestBuffer(size_t needBytes, size_t *capacityOut) {
+    DataModeState *screenState = &x3_gDataModeScreen;
+
+    if (needBytes <= DATA_MODE_JPEG_DEST_SIZE && screenState->jpegDestination != 0) {
+        *capacityOut = DATA_MODE_JPEG_DEST_SIZE;
+        return screenState->jpegDestination;
+    }
+    if (needBytes > gDataModeExtraJpegDestCapacity) {
+        u8 *grown = realloc(gDataModeExtraJpegDest, needBytes);
+
+        if (grown == 0) {
+            *capacityOut = 0;
+            return 0;
+        }
+        gDataModeExtraJpegDest = grown;
+        gDataModeExtraJpegDestCapacity = needBytes;
+    }
+    *capacityOut = gDataModeExtraJpegDestCapacity;
+    return gDataModeExtraJpegDest;
+}
+
 /* While the disc check answer is positive and the CD read queue reports 1, decodes the Memory Code picture from the
- * source and destination blocks of the Data mode state, jpegDecodeStatus is 0 while nothing is pending. */
+ * active source buffer into a destination buffer sized for the picture. Sets jpegDecodeStatus to 1 on success or -1
+ * when the picture cannot be decoded (so the placeholder draws without blocking input). */
 void x3_runJpegDecode(void *callbackParam) {
     DataModeState *screenState = &x3_gDataModeScreen;
     JpegDecodeControl jpegRequest;
     s32 pollStatus;
+    u8 *src;
+    size_t srcBytes;
 
     (void)callbackParam;
     if (screenState->discCheck <= 0) {
@@ -2061,19 +2176,76 @@ void x3_runJpegDecode(void *callbackParam) {
     }
     pollStatus = x3_xglCdReadQueuedCount(0);
     if (pollStatus == 1) {
+        int probeW = 0;
+        int probeH = 0;
+        u8 *dest = 0;
+        size_t destCap = 0;
+
+        gDataModeDecodedBuffer = 0;
+        gDataModeDecodedWidth = 0;
+        gDataModeDecodedHeight = 0;
+        src = gDataModeActiveJpegSource != 0 ? gDataModeActiveJpegSource : (u8 *)screenState->jpegSource;
+        srcBytes = gDataModeActiveJpegSourceBytes != 0 ? gDataModeActiveJpegSourceBytes : DATA_MODE_JPEG_SOURCE_SIZE;
+        if (src == 0 || srcBytes < 2 || !zsv_jpeg_info(src, srcBytes, &probeW, &probeH)) {
+            zlog_write(zlog_channel("x3"), ZLOG_WARN, "data mode thumbnail %s is not a valid JPEG",
+                       gMemoryCodePicturePath);
+            MCE.jpegDecodeStatus = -1;
+            return;
+        }
+        /* Pictures larger than the GS quad's 1024x1024 texture space are scaled down cleanly. */
+        if (probeW > DATA_MODE_JPEG_DIM_MAX || probeH > DATA_MODE_JPEG_DIM_MAX) {
+            int fitW = 0;
+            int fitH = 0;
+            uint8_t *rgba =
+                zsv_jpeg_decode_rgba(src, srcBytes, DATA_MODE_JPEG_DIM_MAX, DATA_MODE_JPEG_DIM_MAX, &fitW, &fitH);
+
+            if (rgba != 0 && fitW > 0 && fitH > 0) {
+                size_t needBytes = (size_t)fitW * (size_t)fitH * 4u;
+
+                dest = dataModeEnsureDestBuffer(needBytes, &destCap);
+                if (dest != 0 && destCap >= needBytes) {
+                    size_t i;
+
+                    memcpy(dest, rgba, needBytes);
+                    for (i = 3; i < needBytes; i += 4) {
+                        dest[i] = 0;
+                    }
+                    gDataModeDecodedBuffer = dest;
+                    gDataModeDecodedWidth = fitW;
+                    gDataModeDecodedHeight = fitH;
+                    MCE.jpegDecodeStatus = 1;
+                    zsv_jpeg_free(rgba);
+                    return;
+                }
+            }
+            zsv_jpeg_free(rgba);
+            zlog_write(zlog_channel("x3"), ZLOG_WARN, "data mode thumbnail %s (%dx%d) could not be decoded",
+                       gMemoryCodePicturePath, probeW, probeH);
+            MCE.jpegDecodeStatus = -1;
+            return;
+        }
+        dest = dataModeEnsureDestBuffer((size_t)probeW * (size_t)probeH * 4u, &destCap);
+        if (dest == 0) {
+            MCE.jpegDecodeStatus = -1;
+            return;
+        }
+        memset(dest, 0, (size_t)probeW * (size_t)probeH * 4u);
         memset(&jpegRequest, 0, sizeof(jpegRequest));
-        jpegRequest.jpegBytes = screenState->jpegSource;
-        jpegRequest.decodedBuffer = screenState->jpegDestination;
-        x3_xglJpegDecode(&jpegRequest);
-        MCE.jpegDecodeStatus = pollStatus;
+        jpegRequest.jpegBytes = src;
+        jpegRequest.decodedBuffer = dest;
+        if (x3_xglJpegDecodeBounded(&jpegRequest, srcBytes, destCap) == 0 && jpegRequest.imageLimits.width > 0 &&
+            jpegRequest.imageLimits.height > 0) {
+            gDataModeDecodedBuffer = dest;
+            gDataModeDecodedWidth = jpegRequest.imageLimits.width;
+            gDataModeDecodedHeight = jpegRequest.imageLimits.height;
+            MCE.jpegDecodeStatus = 1;
+        } else {
+            zlog_write(zlog_channel("x3"), ZLOG_WARN, "data mode thumbnail %s (%dx%d) failed to decode",
+                       gMemoryCodePicturePath, probeW, probeH);
+            MCE.jpegDecodeStatus = -1;
+        }
     }
 }
-
-static char gMemoryCodePicturePath[128];
-static char gMemoryCodePictureNumberText[16];
-static const char gMemoryCodePictureNumberFormat[8] = "%04d";
-static const char gMemoryCodePicturePathPrefix[] = "jpg\\mcimg_";
-static const char gMemoryCodePictureExtension[16] = ".jpg";
 
 /* Builds the CD path of record recordNumber from the format at "%04d", clears the JPEG buffers and starts the record
  * read that feeds runJpegDecode. Returns the read result, or 0 when no pending count is set. */
@@ -2083,21 +2255,60 @@ s32 x3_memoryCodePictureRead(s32 recordNumber) {
     s32 result = 0;
 
     if (screenState->discCheck > 0) {
+        s32 alignedSize;
+        u8 *readBuffer;
+
         memset(gMemoryCodePicturePath, 0, sizeof(gMemoryCodePicturePath));
-        memset(gMemoryCodePictureNumberText, 0, 0xA);
-        sprintf(gMemoryCodePictureNumberText, gMemoryCodePictureNumberFormat, recordNumber);
-        strcpy(gMemoryCodePicturePath, gMemoryCodePicturePathPrefix);
-        strcat(gMemoryCodePicturePath, gMemoryCodePictureNumberText);
-        strcat(gMemoryCodePicturePath, gMemoryCodePictureExtension);
-        memset(screenState->jpegSource, 0, 0x9800);
-        memset(screenState->jpegDestination, 0, 0x25000);
+        memset(gMemoryCodePictureNumberText, 0, sizeof(gMemoryCodePictureNumberText));
+        snprintf(gMemoryCodePictureNumberText, sizeof(gMemoryCodePictureNumberText), gMemoryCodePictureNumberFormat,
+                 recordNumber);
+        snprintf(gMemoryCodePicturePath, sizeof(gMemoryCodePicturePath), "%s%s%s", gMemoryCodePicturePathPrefix,
+                 gMemoryCodePictureNumberText, gMemoryCodePictureExtension);
+        if (screenState->jpegSource != 0) {
+            memset(screenState->jpegSource, 0, DATA_MODE_JPEG_SOURCE_SIZE);
+        }
+        if (screenState->jpegDestination != 0) {
+            memset(screenState->jpegDestination, 0, DATA_MODE_JPEG_DEST_SIZE);
+        }
+        gDataModeActiveJpegSource = 0;
+        gDataModeActiveJpegSourceBytes = 0;
+        gDataModeDecodedBuffer = 0;
+        gDataModeDecodedWidth = 0;
+        gDataModeDecodedHeight = 0;
         MCE.jpegDecodeStatus = 0;
+        alignedSize = x3_xglCdGetAlignedFileSize(gMemoryCodePicturePath);
+        if (alignedSize <= 0 || alignedSize > DATA_MODE_JPEG_SOURCE_MAX) {
+            MCE.jpegDecodeStatus = -1;
+            return 0;
+        }
+        if (alignedSize <= DATA_MODE_JPEG_SOURCE_SIZE && screenState->jpegSource != 0) {
+            readBuffer = screenState->jpegSource;
+        } else {
+            if ((size_t)alignedSize > gDataModeExtraJpegSourceCapacity) {
+                u8 *grown = realloc(gDataModeExtraJpegSource, (size_t)alignedSize);
+
+                if (grown == 0) {
+                    MCE.jpegDecodeStatus = -1;
+                    return 0;
+                }
+                gDataModeExtraJpegSource = grown;
+                gDataModeExtraJpegSourceCapacity = (size_t)alignedSize;
+            }
+            memset(gDataModeExtraJpegSource, 0, (size_t)alignedSize);
+            readBuffer = gDataModeExtraJpegSource;
+        }
+        gDataModeActiveJpegSource = readBuffer;
+        gDataModeActiveJpegSourceBytes = (size_t)alignedSize;
         x3_xglCdFileRequestClear(&request);
         request.path = gMemoryCodePicturePath;
-        request.fileBuffer = screenState->jpegSource;
+        request.fileBuffer = readBuffer;
         request.callback = x3_runJpegDecode;
         request.callbackParam = 0;
         result = x3_xglCdReadRecordPrepare(&request);
+        if (result == 0) {
+            MCE.jpegDecodeStatus = -1;
+            return 0;
+        }
         x3_xglCdWaitQueueDrain(0, 0, 0);
     }
     return result;
@@ -2116,8 +2327,9 @@ void x3_memoryCodePictureDraw(void) {
     x3_njPlaneInit(&planes[0].plane);
     x3_njPlaneInit(&planes[1].plane);
     x3_njPlaneInit(&planes[2].plane);
-    if (MCE.jpegDecodeStatus != 0) {
-        x3_xglDirectQueueLoadImage(x3_gDataModeScreen.jpegDestination, positionTable[18], positionTable[19]);
+    if (MCE.jpegDecodeStatus > 0 && gDataModeDecodedBuffer != 0 && gDataModeDecodedWidth > 0 &&
+        gDataModeDecodedHeight > 0) {
+        x3_xglDirectQueueLoadImage(gDataModeDecodedBuffer, gDataModeDecodedWidth, gDataModeDecodedHeight);
         x3_njPlaneSetOffset(&planes[0].plane, (float)positionTable[16], (float)positionTable[17]);
         x3_njPlaneSetSize(&planes[0].plane, (float)(positionTable[18] + 2), (float)(positionTable[19] + 2));
         x3_njPlaneSetTintWord(&planes[0].plane, 0x80000000ULL);
@@ -2125,7 +2337,7 @@ void x3_memoryCodePictureDraw(void) {
         x3_njPlaneSetSize(&planes[1].plane, (float)positionTable[18], (float)positionTable[19]);
         x3_njPlaneSetTintWord(&planes[1].plane, 0x80808080ULL);
         x3_njPlaneSubmitGsRecords(&planes[0].plane);
-        x3_njPlaneDrawJpgQuad(&planes[1].plane, positionTable[18], positionTable[19]);
+        x3_njPlaneDrawJpgQuad(&planes[1].plane, gDataModeDecodedWidth, gDataModeDecodedHeight);
     } else {
         x3_njPlaneSetOffset(&planes[0].plane, (float)positionTable[16], (float)positionTable[17]);
         x3_njPlaneSetSize(&planes[0].plane, (float)positionTable[18], (float)positionTable[19]);

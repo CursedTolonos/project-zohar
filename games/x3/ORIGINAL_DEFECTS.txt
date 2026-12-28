@@ -583,6 +583,26 @@ B58 The player looks at a person without a model
           the place does not load.
     Port: the player has no look target, and it is reported.
 
+B59 JPEG decode writes past the picture's height and reads/writes without bounds in Data mode
+    Reported: no run-time site
+    Site: src/main/xgl_jpeg.c, StartOfScan and x3_xglJpegDecodeBounded; src/main/dataMode.c,
+          x3_memoryCodePictureRead, x3_runJpegDecode, x3_memoryCodeBuildEvents,
+          x3_groupSlotKeyRecordFill and x3_jpegBuffersRelease.
+    Original: the JPEG decoder stores whole 16-row coded units without clipping the last row to
+          the picture's height, so a 205 x 179 Memory Code thumbnail writes 192 rows (0x26700
+          bytes) into Data mode's 0x25000-byte destination pool block, overwriting the pool header
+          behind it. The decoder also scans markers without buffer bounds, underflows on non-8-bit
+          quantization tables, and skips non-baseline frames without stopping. Data mode reads
+          thumbnails into fixed 0x9800-byte source and 0x25000-byte destination buffers without
+          checking file or picture sizes.
+    Observable: on the console the extra rows land in unused pool memory for standard 205 x 179
+          thumbnails. On modified or patched discs with resized, progressive, or damaged
+          thumbnails (such as Chapter 1's opening thumbnail in Data Viewer), the unbounded reads,
+          writes, or marker scans crash with an access violation.
+    Port: StartOfScan clips output rows to the image height, x3_xglJpegDecodeBounded bounds all
+          marker and entropy reads and falls back to the general JPEG decoder for non-baseline
+          JPEGs, and Data mode sizes its thumbnail buffers to the file and decoded image.
+
 # ==============================================================================================
 # Class c: reproduced by default, fixed by an option
 # ==============================================================================================

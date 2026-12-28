@@ -1,9 +1,11 @@
 #include "common.h"
 #include "shared.h"
 #include "main/xgl_jpeg.h"
+#include "x3_memory.h"
 #include "x3_picture.h"
 #include "engine/zgs_vec.h"
 #include "zohar/zr.h"
+#include "zohar/zsv_picture.h"
 
 int x3_F2I(float value);
 float x3_I2F(int value);
@@ -206,6 +208,13 @@ typedef struct JpegWork {
     float colorMatrix[4][4];
     /* The RGBA texels of the MCU being stored, rows of the MCU's width. */
     u8 staging[JPEG_MCU_PIXELS * JPEG_MCU_PIXELS * JPEG_RGBA_BYTES];
+    /* Port decode bounds and validation state for bounded/fallback decoding. */
+    const u8 *inputEnd;
+    size_t destBytes;
+    int hasSof0;
+    int hasDht;
+    int unsupported;
+    int truncated;
 } JpegWork;
 
 extern const float x3_dctOddWeight1;
@@ -958,35 +967,80 @@ int x3_xglJpegEncode(JpegEncodeRequest *request) {
     return 0;
 }
 
+static int jpeg_room(const u8 *cursor, size_t need) {
+    if (sw->inputEnd == 0) {
+        return 1;
+    }
+    if (cursor > sw->inputEnd) {
+        return 0;
+    }
+    return (size_t)(sw->inputEnd - cursor) >= need;
+}
+
 /* A DRI marker carries a big-endian restart interval in bytes 2 and 3.
  * The parser stores that value and its successor in the work area,
- * then returns the pointer 4 bytes past the marker. */
-static void *DefineRestartInterval(void *marker) {
+ * then returns the pointer past the segment. */
+static u8 *DefineRestartInterval(u8 *marker) {
     u8 *segment = marker;
     JpegWork *work = sw;
     u32 interval;
+    int segLen;
 
+    if (!jpeg_room(segment, 4)) {
+        work->truncated = 1;
+        return (u8 *)work->inputEnd;
+    }
+    segLen = (segment[0] << 8) + segment[1];
+    if (segLen < 4 || !jpeg_room(segment, (size_t)segLen)) {
+        work->truncated = 1;
+        return (u8 *)work->inputEnd;
+    }
     interval = (segment[2] << 8) + segment[3];
     work->restart_interval = interval;
     work->restart_interval_plus_one = interval + 1;
-    return segment + 4;
+    return segment + segLen;
 }
 
 /* Reads a DQT segment into the luminance (table ID 0) or chrominance quantizer array as 64 floats for each table in the
  * segment, one after the other. Returns the position after the segment. */
 static u8 *DefineQuantizeTable(u8 *marker) {
     u8 *segmentCursor;
-    u8 tableId;
-    u16 segmentBytesRemaining;
+    u8 *segEnd;
+    u8 tableInfo;
+    int segLen;
     float *quantTable;
     int coefficientIndex;
 
     segmentCursor = marker;
-    segmentBytesRemaining = (segmentCursor[0] << 8) + segmentCursor[1] - 2;
+    if (!jpeg_room(segmentCursor, 2)) {
+        sw->truncated = 1;
+        return (u8 *)sw->inputEnd;
+    }
+    segLen = (segmentCursor[0] << 8) + segmentCursor[1];
+    if (segLen < 2 || !jpeg_room(segmentCursor, (size_t)segLen)) {
+        sw->truncated = 1;
+        return (u8 *)sw->inputEnd;
+    }
+    segEnd = segmentCursor + segLen;
     segmentCursor += 2;
-    do {
-        tableId = segmentCursor[0];
-        segmentCursor++;
+    while (segmentCursor < segEnd) {
+        int precision;
+        int tableId;
+        size_t entryBytes;
+
+        tableInfo = *segmentCursor++;
+        precision = tableInfo >> 4;
+        tableId = tableInfo & 0x0F;
+        entryBytes = precision != 0 ? 128 : 64;
+        if ((size_t)(segEnd - segmentCursor) < entryBytes) {
+            sw->truncated = 1;
+            return segEnd;
+        }
+        if (precision != 0 || tableId > 1) {
+            sw->unsupported = 1;
+            segmentCursor += entryBytes;
+            continue;
+        }
         if (tableId == 0) {
             quantTable = sw->luminanceQuantization;
         } else {
@@ -997,9 +1051,8 @@ static u8 *DefineQuantizeTable(u8 *marker) {
             segmentCursor++;
             quantTable++;
         }
-        segmentBytesRemaining -= 65;
-    } while (segmentBytesRemaining != 0);
-    return segmentCursor;
+    }
+    return segEnd;
 }
 
 /*
@@ -1008,11 +1061,38 @@ static u8 *DefineQuantizeTable(u8 *marker) {
  */
 static u8 *StartOfFrame(u8 *segment) {
     JpegWork *work = sw;
+    int segLen;
+    int precision;
     int width;
+    int height;
+    int components;
 
-    work->imageHeight = segment[4] + (segment[3] << 8);
+    if (!jpeg_room(segment, 2)) {
+        work->truncated = 1;
+        return (u8 *)work->inputEnd;
+    }
+    segLen = (segment[0] << 8) + segment[1];
+    if (segLen < 8 || !jpeg_room(segment, (size_t)segLen)) {
+        work->truncated = 1;
+        return (u8 *)work->inputEnd;
+    }
+    precision = segment[2];
+    height = segment[4] + (segment[3] << 8);
     width = segment[6] + (segment[5] << 8);
-    work->imageWidth = width;
+    components = segment[7];
+    if (precision != 8 || width <= 0 || height <= 0 || components != 3 || segLen < 17) {
+        work->unsupported = 1;
+        return segment + segLen;
+    }
+    if ((segment[9] != JPEG_SAMPLING_FACTORS_444 && segment[9] != JPEG_SAMPLING_FACTORS_422 &&
+         segment[9] != JPEG_SAMPLING_FACTORS_420) ||
+        segment[10] != 0 || segment[12] != JPEG_SAMPLING_FACTORS_444 || segment[13] != 1 ||
+        segment[15] != JPEG_SAMPLING_FACTORS_444 || segment[16] != 1) {
+        work->unsupported = 1;
+        return segment + segLen;
+    }
+    work->imageHeight = (short)height;
+    work->imageWidth = (short)width;
     work->rowBytes = (short)width * 3;
     switch (segment[9]) {
     case JPEG_SAMPLING_FACTORS_444: work->samplingMode = JPEG_SAMPLING_444; break;
@@ -1020,7 +1100,8 @@ static u8 *StartOfFrame(u8 *segment) {
     case JPEG_SAMPLING_FACTORS_420:
     default: work->samplingMode = JPEG_SAMPLING_420; break;
     }
-    return segment + ((segment[0] << 8) + segment[1]);
+    work->hasSof0 = 1;
+    return segment + segLen;
 }
 
 /*
@@ -1030,30 +1111,56 @@ static u8 *StartOfFrame(u8 *segment) {
 static u8 *DefineHuffmanTable(u8 *segment) {
     JpegWork *work;
     u8 *cursor = segment;
-    u8 *end = cursor + ((cursor[0] << 8) + cursor[1]);
+    u8 *end;
     u8 *counts;
     JpegHuffFastTable *fastTable;
+    int segLen;
     int code;
     int length;
     int count;
     int symIndex;
 
+    if (!jpeg_room(cursor, 2)) {
+        sw->truncated = 1;
+        return (u8 *)sw->inputEnd;
+    }
+    segLen = (cursor[0] << 8) + cursor[1];
+    if (segLen < 2 || !jpeg_room(cursor, (size_t)segLen)) {
+        sw->truncated = 1;
+        return (u8 *)sw->inputEnd;
+    }
+    end = cursor + segLen;
     cursor += 2;
     if (cursor < end) {
         work = sw;
         do {
-            switch (*cursor) {
+            int totalSymbols = 0;
+            u8 tableSelector;
+
+            if ((size_t)(end - cursor) < 1 + JPEG_HUFF_LENGTHS) {
+                work->truncated = 1;
+                return end;
+            }
+            tableSelector = *cursor++;
+            switch (tableSelector) {
             case JPEG_DHT_DC_LUMA: fastTable = &work->luminanceDcFast; break;
             case JPEG_DHT_DC_CHROMA: fastTable = &work->chrominanceDcFast; break;
             case JPEG_DHT_AC_LUMA: fastTable = &work->luminanceAcFast; break;
-            default: fastTable = &work->chrominanceAcFast; break;
+            case 0x11: fastTable = &work->chrominanceAcFast; break;
+            default: work->unsupported = 1; return end;
             }
-            cursor++;
+            counts = cursor;
+            cursor += JPEG_HUFF_LENGTHS;
+            for (length = 0; length < JPEG_HUFF_LENGTHS; length++) {
+                totalSymbols += counts[length];
+            }
+            if ((size_t)(end - cursor) < (size_t)totalSymbols) {
+                work->truncated = 1;
+                return end;
+            }
             memset(fastTable->fast, 0, sizeof(fastTable->fast));
             code = 0;
             symIndex = 0;
-            counts = cursor;
-            cursor += JPEG_HUFF_LENGTHS;
             for (length = 1; length <= JPEG_HUFF_LENGTHS; length++) {
                 count = *counts++;
                 if (count > 0) {
@@ -1085,9 +1192,10 @@ static u8 *DefineHuffmanTable(u8 *segment) {
                 }
                 code <<= 1;
             }
+            work->hasDht = 1;
         } while (cursor < end);
     }
-    return cursor;
+    return end;
 }
 
 /*
@@ -1095,15 +1203,20 @@ static u8 *DefineHuffmanTable(u8 *segment) {
  * sequences and stopping before any non-stuffed 0xFF marker (such as RSTn or EOI) so
  * marker positions stay exact.
  */
-static inline void jpeg_refill(u8 **ptr_io, u64 *buf_io, int *count_io) {
+static inline void jpeg_refill(u8 **ptr_io, u64 *buf_io, int *count_io, const u8 *end) {
     u8 *ptr = *ptr_io;
     u64 buf = *buf_io;
     int count = *count_io;
 
     while (count <= 56) {
-        u8 b = *ptr;
+        u8 b;
+
+        if (end != 0 && ptr >= end) {
+            break;
+        }
+        b = *ptr;
         if (b == JPEG_MARKER_PREFIX) {
-            if (ptr[1] == 0) {
+            if ((end == 0 || ptr + 1 < end) && ptr[1] == 0) {
                 ptr += 2;
             } else {
                 break;
@@ -1123,12 +1236,19 @@ static inline void jpeg_refill(u8 **ptr_io, u64 *buf_io, int *count_io) {
  * Single-bit fallback matching the original byte-by-byte reader (skipping the byte after
  * any 0xFF) if a stream reads past a marker boundary.
  */
-static int jpeg_get_bit_slow(u8 **ptr_io, u64 *buf_io, int *count_io) {
+static int jpeg_get_bit_slow(u8 **ptr_io, u64 *buf_io, int *count_io, const u8 *end) {
     if (*count_io == 0) {
         u8 *ptr = *ptr_io;
-        u8 value = *ptr++;
+        u8 value;
+
+        if (end != 0 && ptr >= end) {
+            return 0;
+        }
+        value = *ptr++;
         if (value == JPEG_MARKER_PREFIX) {
-            ptr++;
+            if (end == 0 || ptr < end) {
+                ptr++;
+            }
         }
         *ptr_io = ptr;
         *buf_io = (u64)value << 56;
@@ -1144,7 +1264,8 @@ static int jpeg_get_bit_slow(u8 **ptr_io, u64 *buf_io, int *count_io) {
 
 /* Decodes one canonical Huffman symbol using the fast table, with canonical fallback for
  * codes longer than JPEG_HUFF_FAST_BITS or near a marker boundary. */
-static inline int jpeg_decode_huff(const JpegHuffFastTable *table, u8 **ptr_io, u64 *buf_io, int *count_io) {
+static inline int jpeg_decode_huff(const JpegHuffFastTable *table, u8 **ptr_io, u64 *buf_io, int *count_io,
+                                   const u8 *end) {
     u64 buf;
     int count;
     u16 entry;
@@ -1152,7 +1273,7 @@ static inline int jpeg_decode_huff(const JpegHuffFastTable *table, u8 **ptr_io, 
     int code;
 
     if (*count_io < 16) {
-        jpeg_refill(ptr_io, buf_io, count_io);
+        jpeg_refill(ptr_io, buf_io, count_io, end);
     }
     buf = *buf_io;
     count = *count_io;
@@ -1171,7 +1292,7 @@ static inline int jpeg_decode_huff(const JpegHuffFastTable *table, u8 **ptr_io, 
             *buf_io <<= 1;
             (*count_io)--;
         } else {
-            code = (code << 1) | jpeg_get_bit_slow(ptr_io, buf_io, count_io);
+            code = (code << 1) | jpeg_get_bit_slow(ptr_io, buf_io, count_io, end);
         }
         if (code <= table->maxCode[len]) {
             int idx = code + table->valOffset[len];
@@ -1185,14 +1306,14 @@ static inline int jpeg_decode_huff(const JpegHuffFastTable *table, u8 **ptr_io, 
 }
 
 /* Reads `bits` (1..15) magnitude bits and sign-extends per JPEG baseline encoding. */
-static inline int jpeg_receive_extend(int bits, u8 **ptr_io, u64 *buf_io, int *count_io) {
+static inline int jpeg_receive_extend(int bits, u8 **ptr_io, u64 *buf_io, int *count_io, const u8 *end) {
     u32 raw;
 
     if (bits <= 0 || bits > 30) {
         return 0;
     }
     if (*count_io < bits) {
-        jpeg_refill(ptr_io, buf_io, count_io);
+        jpeg_refill(ptr_io, buf_io, count_io, end);
     }
     if (*count_io >= bits) {
         raw = (u32)(*buf_io >> (64 - bits));
@@ -1202,7 +1323,7 @@ static inline int jpeg_receive_extend(int bits, u8 **ptr_io, u64 *buf_io, int *c
         int remaining = bits;
         raw = 0;
         while (remaining-- > 0) {
-            raw = (raw << 1) | (u32)jpeg_get_bit_slow(ptr_io, buf_io, count_io);
+            raw = (raw << 1) | (u32)jpeg_get_bit_slow(ptr_io, buf_io, count_io, end);
         }
     }
     if (raw < (1u << (bits - 1))) {
@@ -1218,6 +1339,7 @@ static inline int jpeg_receive_extend(int bits, u8 **ptr_io, u64 *buf_io, int *c
  */
 static void HuffmanDecode(float *coefficients, int component) {
     JpegWork *work = sw;
+    const u8 *end = work->inputEnd;
     const JpegHuffFastTable *dcTable;
     const JpegHuffFastTable *acTable;
     const float *quantization;
@@ -1252,9 +1374,9 @@ static void HuffmanDecode(float *coefficients, int component) {
     /* DC: size category, then the magnitude bits, added to the predictor. */
     value = 0;
     predictor = &work->dcPredictors[component];
-    bits = jpeg_decode_huff(dcTable, &ptr, &bitBuf, &bitCount);
+    bits = jpeg_decode_huff(dcTable, &ptr, &bitBuf, &bitCount, end);
     if (bits != 0) {
-        value = jpeg_receive_extend(bits, &ptr, &bitBuf, &bitCount);
+        value = jpeg_receive_extend(bits, &ptr, &bitBuf, &bitCount, end);
     }
     position = 1;
     value += *predictor;
@@ -1263,7 +1385,7 @@ static void HuffmanDecode(float *coefficients, int component) {
 
     /* AC: run and size symbols until the block is full. Zero runs stay 0.0f from memset. */
     do {
-        int symbol = jpeg_decode_huff(acTable, &ptr, &bitBuf, &bitCount);
+        int symbol = jpeg_decode_huff(acTable, &ptr, &bitBuf, &bitCount, end);
         if (symbol == 0) {
             break;
         }
@@ -1273,7 +1395,7 @@ static void HuffmanDecode(float *coefficients, int component) {
             break;
         }
         if (bits != 0) {
-            value = jpeg_receive_extend(bits, &ptr, &bitBuf, &bitCount);
+            value = jpeg_receive_extend(bits, &ptr, &bitBuf, &bitCount, end);
             coefficients[ZigZag[position]] = x3_I2F(value) * quantization[position];
         }
         position++;
@@ -1519,6 +1641,36 @@ static u8 *StartOfScan(u8 *segment, void *requestAddress) {
     int pictureWidth = 0;
     int pictureHeight = 0;
 
+    int segLen;
+
+    if (!sw->hasSof0 || !sw->hasDht || sw->imageWidth <= 0 || sw->imageHeight <= 0) {
+        sw->unsupported = 1;
+        return segment;
+    }
+    if (!jpeg_room(segment, 2)) {
+        sw->truncated = 1;
+        return (u8 *)sw->inputEnd;
+    }
+    segLen = (segment[0] << 8) + segment[1];
+    if (segLen < 6 || !jpeg_room(segment, (size_t)segLen)) {
+        sw->truncated = 1;
+        return (u8 *)sw->inputEnd;
+    }
+    if (segLen != 12 || segment[2] != 3 || segment[4] != 0x00 || segment[6] != 0x11 || segment[8] != 0x11 ||
+        segment[9] != 0 || segment[10] != 63 || segment[11] != 0) {
+        sw->unsupported = 1;
+        return segment + segLen;
+    }
+    if (request->decodedBuffer != 0 && sw->destBytes > 0) {
+        size_t bpp = (request->pixelFormat & JPEG_PIXEL_FORMAT_RGB555) ? JPEG_RGB555_BYTES : JPEG_RGBA_BYTES;
+        size_t needBytes = (size_t)sw->imageWidth * (size_t)sw->imageHeight * bpp;
+
+        if (needBytes > sw->destBytes) {
+            sw->truncated = 1;
+            return (u8 *)sw->inputEnd;
+        }
+    }
+
     /*
      * Transform set-up. The original loaded the eight rows of the one-dimensional inverse
      * transform (imm0_3) into the vector unit for the first pass, and the same rows times
@@ -1539,7 +1691,7 @@ static u8 *StartOfScan(u8 *segment, void *requestAddress) {
     }
 
     /* Skip the scan header (length, component count, selectors, spectral range). */
-    segment += 12;
+    segment += segLen;
     sw->buffer = segment;  /* cursor into the entropy-coded data */
     sw->bitsRemaining = 0; /* bit reader starts byte-aligned */
     sw->bufferedByte = 0;  /* nothing buffered from the stream yet */
@@ -1590,7 +1742,24 @@ static u8 *StartOfScan(u8 *segment, void *requestAddress) {
             /* A restart interval resets the bit reader and the DC predictors. */
             if (restartPeriod != 0 && --sw->restart_interval_plus_one == 0) {
                 sw->restart_interval_plus_one = restartPeriod;
-                sw->buffer += 2;       /* step over the RSTn marker */
+                /* Advance to and past the RSTn marker without running past inputEnd. */
+                while (jpeg_room(sw->buffer, 2)) {
+                    if (sw->buffer[0] == JPEG_MARKER_PREFIX) {
+                        if (sw->buffer[1] == 0) {
+                            sw->buffer += 2;
+                            continue;
+                        }
+                        if (sw->buffer[1] == JPEG_MARKER_PREFIX) {
+                            sw->buffer++;
+                            continue;
+                        }
+                        if (sw->buffer[1] >= JPEG_MARKER_RST0 && sw->buffer[1] <= JPEG_MARKER_RST0 + 7) {
+                            sw->buffer += 2;
+                        }
+                        break;
+                    }
+                    sw->buffer++;
+                }
                 sw->bitsRemaining = 0; /* no bits left in the current byte */
                 sw->bitBuffer = 0;
                 sw->bitCount = 0;
@@ -1637,8 +1806,8 @@ static u8 *StartOfScan(u8 *segment, void *requestAddress) {
                         }
                     }
                 } else if (request->pixelFormat & JPEG_PIXEL_FORMAT_RGB555) {
-                    /* 16-bit RGB555 destination: pack each RGBA texel. */
-                    for (texelRow = 0; texelRow < mcuHeight; texelRow++) {
+                    /* 16-bit RGB555 destination: pack each RGBA texel, clipped to the image height. */
+                    for (texelRow = 0; texelRow < mcuHeight && mcuY + texelRow < sw->imageHeight; texelRow++) {
                         int texelsLeft;
 
                         stagedRgba = sw->staging + texelRow * (mcuWidth * JPEG_RGBA_BYTES);
@@ -1657,11 +1826,11 @@ static u8 *StartOfScan(u8 *segment, void *requestAddress) {
                         }
                     }
                 } else {
-                    /* 32-bit destination: copy each MCU row with memcpy. */
+                    /* 32-bit destination: copy each MCU row with memcpy, clipped to the image height. */
                     destCursor = request->decodedBuffer + (mcuY * sw->imageWidth + mcuX) * JPEG_RGBA_BYTES;
                     stagedRgba = sw->staging;
 
-                    for (texelRow = 0; texelRow < mcuHeight; texelRow++) {
+                    for (texelRow = 0; texelRow < mcuHeight && mcuY + texelRow < sw->imageHeight; texelRow++) {
                         if (sw->imageWidth < mcuX + mcuWidth) {
                             /* Last MCU column: clip the row to the image width. */
                             memcpy(destCursor, stagedRgba, (sw->imageWidth - mcuX) * JPEG_RGBA_BYTES);
@@ -1694,25 +1863,109 @@ static u8 *StartOfScan(u8 *segment, void *requestAddress) {
     }
 
     /* Scan for the next marker: a 0xFF that is not a stuffed 0x00 byte. The
-     * returned pointer addresses that 0xFF. */
-    for (;;) {
-        while (*segment++ != JPEG_MARKER_PREFIX) {
-        }
-        if (*segment != 0) {
-            return segment - 1;
+     * returned pointer addresses the last 0xFF before the marker byte. */
+    while (jpeg_room(segment, 1)) {
+        if (*segment++ == JPEG_MARKER_PREFIX) {
+            while (jpeg_room(segment, 1) && *segment == JPEG_MARKER_PREFIX) {
+                segment++;
+            }
+            if (!jpeg_room(segment, 1)) {
+                return (u8 *)sw->inputEnd;
+            }
+            if (*segment != 0) {
+                return segment - 1;
+            }
+            segment++;
         }
     }
+    return (u8 *)sw->inputEnd;
 }
 
 /*
- * Decodes the JPEG at request->jpegBytes: records the color scale percentages,
- * walks the markers up to EOI or the first RST marker, and writes the image
- * size back to request->imageLimits.
- *
- * The scale percentages are stored in the work area and nothing reads them back, in the
- * original as here: the pixels do not depend on them.
+ * General JPEG fallback for non-baseline JPEGs (e.g. progressive SOF2, grayscale, 4:4:0,
+ * 16-bit DQT, or shared Huffman tables) using the base library's standard JPEG decoder.
+ * Writes RGBA (alpha 0) or RGB555 into request->decodedBuffer (within destBytes) or draws
+ * directly when decodedBuffer is null. Returns 0 on success, -1 on failure.
  */
-int x3_xglJpegDecode(void *requestAddress) {
+static int jpegDecodeFallback(JpegDecodeControl *request, size_t sourceBytes, size_t destBytes) {
+    int width = 0;
+    int height = 0;
+    uint8_t *rgba;
+
+    if (sourceBytes == 0) {
+        return -1;
+    }
+    rgba = zsv_jpeg_decode_rgba(request->jpegBytes, sourceBytes, 0, 0, &width, &height);
+    if (rgba == 0 || width <= 0 || height <= 0 || width > 0x7FFF || height > 0x7FFF) {
+        zsv_jpeg_free(rgba);
+        return -1;
+    }
+    if (request->decodedBuffer == 0) {
+        int drawW = width - 1 < sw->maximumX ? width : sw->maximumX + 1;
+        int drawH = height - 1 < sw->maximumY ? height : sw->maximumY + 1;
+        ZrImage *image;
+
+        if (drawW > 0 && drawH > 0) {
+            int row;
+            for (row = 0; row < height; row++) {
+                int col;
+                for (col = 0; col < width; col++) {
+                    rgba[((size_t)row * (size_t)width + (size_t)col) * JPEG_RGBA_BYTES + 3] = 0;
+                }
+            }
+            image = x3_picture_image(&direct_picture_key, width, height);
+            if (image != 0) {
+                zr_image_update(image, rgba);
+                x3_picture_draw(image, request->originX, request->originY, drawW, drawH, 0, 0);
+            }
+        }
+    } else if (request->pixelFormat & JPEG_PIXEL_FORMAT_RGB555) {
+        size_t need = (size_t)width * (size_t)height * JPEG_RGB555_BYTES;
+        int row;
+        int col;
+
+        if (destBytes > 0 && need > destBytes) {
+            zsv_jpeg_free(rgba);
+            return -1;
+        }
+        for (row = 0; row < height; row++) {
+            for (col = 0; col < width; col++) {
+                const uint8_t *src = rgba + ((size_t)row * (size_t)width + (size_t)col) * JPEG_RGBA_BYTES;
+                int green555 = (src[1] >> 3) << 5;
+                int blue555 = (src[2] >> 3) << 10;
+                u16 packed = (u16)((src[0] >> 3) + (blue555 + green555));
+                u8 *dst = request->decodedBuffer + ((size_t)row * (size_t)width + (size_t)col) * JPEG_RGB555_BYTES;
+
+                memcpy(dst, &packed, JPEG_RGB555_BYTES);
+            }
+        }
+    } else {
+        size_t need = (size_t)width * (size_t)height * JPEG_RGBA_BYTES;
+        size_t i;
+
+        if (destBytes > 0 && need > destBytes) {
+            zsv_jpeg_free(rgba);
+            return -1;
+        }
+        memcpy(request->decodedBuffer, rgba, need);
+        for (i = 3; i < need; i += JPEG_RGBA_BYTES) {
+            request->decodedBuffer[i] = 0;
+        }
+    }
+    zsv_jpeg_free(rgba);
+    request->imageLimits.width = (short)width;
+    request->imageLimits.height = (short)height;
+    request->consumedSize = (int)sourceBytes;
+    return 0;
+}
+
+/*
+ * Decodes the JPEG at request->jpegBytes within sourceBytes (and writes at most destBytes
+ * into request->decodedBuffer): records the color scale percentages, walks the markers up
+ * to EOI or the first RST marker, and writes the image size back to request->imageLimits.
+ * Non-baseline JPEGs fall back to jpegDecodeFallback when sourceBytes is known.
+ */
+int x3_xglJpegDecodeBounded(void *requestAddress, size_t sourceBytes, size_t destBytes) {
     JpegDecodeControl *request = requestAddress;
     JpegWork *work;
     u32 extentBits;
@@ -1721,6 +1974,16 @@ int x3_xglJpegDecode(void *requestAddress) {
     float yuvPercentScale;
     float rgbPercentScale;
     float chrominanceScale;
+
+    if (request == 0 || request->jpegBytes == 0) {
+        return -1;
+    }
+    if (sourceBytes == 0) {
+        sourceBytes = x3_memRoomFrom(request->jpegBytes);
+    }
+    if (destBytes == 0 && request->decodedBuffer != 0) {
+        destBytes = x3_memRoomFrom(request->decodedBuffer);
+    }
 
     /* The complete dimension pair is zero for an unbounded image. */
     __builtin_memcpy(&extentBits, &request->imageLimits, sizeof(extentBits));
@@ -1733,6 +1996,14 @@ int x3_xglJpegDecode(void *requestAddress) {
         work->maximumY = request->imageLimits.height - 1;
     }
     work->restart_interval = 0;
+    work->imageWidth = 0;
+    work->imageHeight = 0;
+    work->hasSof0 = 0;
+    work->hasDht = 0;
+    work->unsupported = 0;
+    work->truncated = 0;
+    work->inputEnd = sourceBytes > 0 ? request->jpegBytes + sourceBytes : 0;
+    work->destBytes = destBytes;
     work->colorScaleMode = request->scaleMode;
     work->blueScale = work->greenScale = work->redScale = work->secondChromaScale = work->firstChromaScale =
         work->luminanceScale = 1.0f;
@@ -1752,15 +2023,40 @@ int x3_xglJpegDecode(void *requestAddress) {
         break;
     default: break;
     }
-    /* Each segment handler returns the position where parsing continues. */
+
+    /* Reject buffers that do not begin with an SOI marker (e.g. zeroed after a failed read). */
     cursor = request->jpegBytes;
+    if (!jpeg_room(cursor, 2) || cursor[0] != JPEG_MARKER_PREFIX || cursor[1] != JPEG_MARKER_SOI) {
+        request->imageLimits.width = 0;
+        request->imageLimits.height = 0;
+        request->consumedSize = 0;
+        return -1;
+    }
+
+    /* Each segment handler returns the position where parsing continues. */
     for (;;) {
-        while (*cursor++ != JPEG_MARKER_PREFIX) {
+        while (jpeg_room(cursor, 1) && *cursor != JPEG_MARKER_PREFIX) {
+            cursor++;
+        }
+        while (jpeg_room(cursor, 1) && *cursor == JPEG_MARKER_PREFIX) {
+            cursor++;
+        }
+        if (!jpeg_room(cursor, 1)) {
+            sw->truncated = 1;
+            break;
         }
         marker = *cursor;
-        if (marker == JPEG_MARKER_RST0 || marker == JPEG_MARKER_EOI)
+        if (marker == 0) {
+            cursor++;
+            continue;
+        }
+        if (marker == JPEG_MARKER_RST0 || marker == JPEG_MARKER_EOI) {
             break;
+        }
         cursor++;
+        if ((marker >= JPEG_MARKER_RST0 && marker <= JPEG_MARKER_RST0 + 7) || marker == 0x01) {
+            continue;
+        }
         switch (marker) {
         case JPEG_MARKER_SOI: break;
         case JPEG_MARKER_DRI: cursor = DefineRestartInterval(cursor); break;
@@ -1768,13 +2064,61 @@ int x3_xglJpegDecode(void *requestAddress) {
         case JPEG_MARKER_SOF0: cursor = StartOfFrame(cursor); break;
         case JPEG_MARKER_DHT: cursor = DefineHuffmanTable(cursor); break;
         case JPEG_MARKER_SOS: cursor = StartOfScan(cursor, requestAddress); break;
-        default: cursor += (cursor[0] << 8) + cursor[1]; break;
+        case 0xC1:
+        case 0xC2:
+        case 0xC3:
+        case 0xC5:
+        case 0xC6:
+        case 0xC7:
+        case 0xC9:
+        case 0xCA:
+        case 0xCB:
+        case 0xCD:
+        case 0xCE:
+        case 0xCF: sw->unsupported = 1; break;
+        default: {
+            int segLen;
+
+            if (!jpeg_room(cursor, 2)) {
+                sw->truncated = 1;
+                break;
+            }
+            segLen = (cursor[0] << 8) + cursor[1];
+            if (segLen < 2 || !jpeg_room(cursor, (size_t)segLen)) {
+                sw->truncated = 1;
+                break;
+            }
+            cursor += segLen;
+            break;
         }
+        }
+        if (sw->unsupported || sw->truncated) {
+            break;
+        }
+    }
+    if (sw->unsupported) {
+        if (jpegDecodeFallback(request, sourceBytes, destBytes) == 0) {
+            return 0;
+        }
+        request->imageLimits.width = 0;
+        request->imageLimits.height = 0;
+        request->consumedSize = 0;
+        return -1;
+    }
+    if (sw->truncated || !sw->hasSof0) {
+        request->imageLimits.width = 0;
+        request->imageLimits.height = 0;
+        request->consumedSize = 0;
+        return -1;
     }
     request->imageLimits.width = sw->imageWidth;
     request->imageLimits.height = sw->imageHeight;
     request->consumedSize = (int)(cursor - request->jpegBytes);
     return 0;
+}
+
+int x3_xglJpegDecode(void *requestAddress) {
+    return x3_xglJpegDecodeBounded(requestAddress, 0, 0);
 }
 
 /* The weights of the forward transform: cosines of multiples of pi / 16 times the square root of 2. */

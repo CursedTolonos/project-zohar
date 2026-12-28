@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -310,4 +312,63 @@ void zsv_picture_free(ZsvPicture *p) {
         return;
     p->wait();
     delete p;
+}
+
+bool zsv_jpeg_info(const void *data, size_t size, int *width, int *height) {
+    if (!data || size < 2 || size > static_cast<size_t>(std::numeric_limits<int>::max()))
+        return false;
+    int w = 0, h = 0, channels = 0;
+    if (!stbi_info_from_memory(static_cast<const stbi_uc *>(data), static_cast<int>(size), &w, &h, &channels))
+        return false;
+    if (w <= 0 || h <= 0 || w > kMaxDecodedSide || h > kMaxDecodedSide)
+        return false;
+    if (width)
+        *width = w;
+    if (height)
+        *height = h;
+    return true;
+}
+
+uint8_t *zsv_jpeg_decode_rgba(const void *data, size_t size, int fit_width, int fit_height, int *width, int *height) {
+    if (!data || size < 2 || size > static_cast<size_t>(std::numeric_limits<int>::max()))
+        return nullptr;
+    int w = 0, h = 0, channels = 0;
+    if (!stbi_info_from_memory(static_cast<const stbi_uc *>(data), static_cast<int>(size), &w, &h, &channels))
+        return nullptr;
+    if (w <= 0 || h <= 0 || w > kMaxDecodedSide || h > kMaxDecodedSide)
+        return nullptr;
+    stbi_uc *decoded =
+        stbi_load_from_memory(static_cast<const stbi_uc *>(data), static_cast<int>(size), &w, &h, &channels, 4);
+    if (!decoded)
+        return nullptr;
+    int out_w = w, out_h = h;
+    uint8_t *out = nullptr;
+    if (fit_width > 0 && fit_height > 0 && (w > fit_width || h > fit_height)) {
+        out_w = std::min(w, fit_width);
+        out_h = std::min(h, fit_height);
+        std::vector<uint8_t> fitted = area_fit(decoded, w, h, out_w, out_h);
+        stbi_image_free(decoded);
+        out = static_cast<uint8_t *>(std::malloc(fitted.size()));
+        if (!out)
+            return nullptr;
+        std::memcpy(out, fitted.data(), fitted.size());
+    } else {
+        const size_t bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 4;
+        out = static_cast<uint8_t *>(std::malloc(bytes));
+        if (!out) {
+            stbi_image_free(decoded);
+            return nullptr;
+        }
+        std::memcpy(out, decoded, bytes);
+        stbi_image_free(decoded);
+    }
+    if (width)
+        *width = out_w;
+    if (height)
+        *height = out_h;
+    return out;
+}
+
+void zsv_jpeg_free(uint8_t *rgba) {
+    std::free(rgba);
 }

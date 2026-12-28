@@ -1,0 +1,407 @@
+/*
+ * Episode III: JPEG decoding bounds (including non-multiple-of-16 heights like 205x179,
+ * non-baseline/progressive/grayscale fallback, 0xFF fill bytes, malformed/truncated input)
+ * and Data mode thumbnail buffer/table safety.
+ */
+#include "common.h"
+#include "shared.h"
+#include "main/poolBlock.h"
+#include "main/xglCdReadQueue.h"
+#include "main/xgl_jpeg.h"
+#include "x3_memory.h"
+#include "x3_picture.h"
+#include "zohar/zmem.h"
+#include "zohar/zsv_picture.h"
+#include "ztest.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+void x3_allocateBuffers(void);
+s32 x3_jpegBuffersRelease(void);
+void x3_memoryCodeEventScreenInit(void);
+s32 x3_memoryCodePictureRead(s32 recordNumber);
+void x3_memoryCodeBuildEvents(s32 groupId);
+void x3_runJpegDecode(void *callbackParam);
+
+extern unsigned char x3_stateKeyTableRoot[0x8000];
+
+/* Synthetic 16x16 solid orange (200, 100, 50) progressive JPEG (SOF2). */
+static const u8 kProgressiveJpeg[520] = {
+    0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+    0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x05, 0x03, 0x04, 0x04, 0x04, 0x03, 0x05, 0x04, 0x04, 0x04, 0x05, 0x05, 0x05,
+    0x06, 0x07, 0x0C, 0x08, 0x07, 0x07, 0x07, 0x07, 0x0F, 0x0B, 0x0B, 0x09, 0x0C, 0x11, 0x0F, 0x12, 0x12, 0x11, 0x0F,
+    0x11, 0x11, 0x13, 0x16, 0x1C, 0x17, 0x13, 0x14, 0x1A, 0x15, 0x11, 0x11, 0x18, 0x21, 0x18, 0x1A, 0x1D, 0x1D, 0x1F,
+    0x1F, 0x1F, 0x13, 0x17, 0x22, 0x24, 0x22, 0x1E, 0x24, 0x1C, 0x1E, 0x1F, 0x1E, 0xFF, 0xDB, 0x00, 0x43, 0x01, 0x05,
+    0x05, 0x05, 0x07, 0x06, 0x07, 0x0E, 0x08, 0x08, 0x0E, 0x1E, 0x14, 0x11, 0x14, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E,
+    0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E,
+    0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E,
+    0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0xFF, 0xC2, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x10, 0x03, 0x01, 0x22, 0x00,
+    0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xC4, 0x00, 0x15, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xFF, 0xC4, 0x00, 0x14, 0x01, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01,
+    0x00, 0x02, 0x10, 0x03, 0x10, 0x00, 0x00, 0x01, 0x80, 0x75, 0x5F, 0xFF, 0xC4, 0x00, 0x14, 0x10, 0x01, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0xFF, 0xDA, 0x00, 0x08, 0x01,
+    0x01, 0x00, 0x01, 0x05, 0x02, 0x1F, 0xFF, 0xC4, 0x00, 0x14, 0x11, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x03, 0x01, 0x01, 0x3F, 0x01,
+    0x7F, 0xFF, 0xC4, 0x00, 0x14, 0x11, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x02, 0x01, 0x01, 0x3F, 0x01, 0x7F, 0xFF, 0xC4, 0x00, 0x14,
+    0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0xFF,
+    0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x06, 0x3F, 0x02, 0x1F, 0xFF, 0xC4, 0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01,
+    0x00, 0x01, 0x3F, 0x21, 0x1F, 0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x10,
+    0x0B, 0xFF, 0xC4, 0x00, 0x14, 0x11, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x03, 0x01, 0x01, 0x3F, 0x10, 0x7F, 0xFF, 0xC4, 0x00, 0x14,
+    0x11, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
+    0xDA, 0x00, 0x08, 0x01, 0x02, 0x01, 0x01, 0x3F, 0x10, 0x7F, 0xFF, 0xC4, 0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01,
+    0x00, 0x01, 0x3F, 0x10, 0x1F, 0xFF, 0xD9,
+};
+
+/* Synthetic 16x16 grayscale (160) JPEG (1 component). */
+static const u8 kGrayscaleJpeg[334] = {
+    0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+    0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x05, 0x03, 0x04, 0x04, 0x04, 0x03, 0x05, 0x04, 0x04, 0x04, 0x05, 0x05, 0x05,
+    0x06, 0x07, 0x0C, 0x08, 0x07, 0x07, 0x07, 0x07, 0x0F, 0x0B, 0x0B, 0x09, 0x0C, 0x11, 0x0F, 0x12, 0x12, 0x11, 0x0F,
+    0x11, 0x11, 0x13, 0x16, 0x1C, 0x17, 0x13, 0x14, 0x1A, 0x15, 0x11, 0x11, 0x18, 0x21, 0x18, 0x1A, 0x1D, 0x1D, 0x1F,
+    0x1F, 0x1F, 0x13, 0x17, 0x22, 0x24, 0x22, 0x1E, 0x24, 0x1C, 0x1E, 0x1F, 0x1E, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00,
+    0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xC4, 0x00, 0x1F, 0x00, 0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01,
+    0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+    0x0A, 0x0B, 0xFF, 0xC4, 0x00, 0xB5, 0x10, 0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05, 0x05, 0x04, 0x04,
+    0x00, 0x00, 0x01, 0x7D, 0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61,
+    0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0, 0x24, 0x33,
+    0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x34, 0x35, 0x36,
+    0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59,
+    0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84,
+    0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5,
+    0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6,
+    0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6,
+    0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFF, 0xDA, 0x00, 0x08, 0x01,
+    0x01, 0x00, 0x00, 0x3F, 0x00, 0xEC, 0xE8, 0xA2, 0x8A, 0xFF, 0xD9,
+};
+
+/* Fake CD file backed by memory so we can drive x3_memoryCodePictureRead end-to-end. */
+static const u8 *gFakeFileBytes;
+static s32 gFakeFileSize;
+static s32 gFakeQueueCount;
+
+s32 x3_xglCdGetAlignedFileSize(const char *path) {
+    (void)path;
+    if (gFakeFileBytes == 0 || gFakeFileSize <= 0) {
+        return -1;
+    }
+    return (gFakeFileSize + 0x7FF) & ~0x7FF;
+}
+
+s32 x3_xglCdReadRecordPrepare(struct CdFileRequest *fileRequest) {
+    s32 aligned = x3_xglCdGetAlignedFileSize(fileRequest->path);
+
+    if (aligned < 0) {
+        return 0;
+    }
+    memcpy(fileRequest->fileBuffer, gFakeFileBytes, (size_t)gFakeFileSize);
+    if (aligned > gFakeFileSize) {
+        memset((u8 *)fileRequest->fileBuffer + gFakeFileSize, 0, (size_t)(aligned - gFakeFileSize));
+    }
+    gFakeQueueCount = 1;
+    if (fileRequest->callback != 0) {
+        fileRequest->callback(fileRequest);
+    }
+    gFakeQueueCount = 0;
+    return 1;
+}
+
+void x3_xglCdWaitQueueDrain(s32 channel, s32 debugPrint, void (*callback)(s32)) {
+    (void)channel;
+    (void)debugPrint;
+    (void)callback;
+}
+
+s32 x3_xglCdReadQueuedCount(s32 channel) {
+    (void)channel;
+    return gFakeQueueCount;
+}
+
+int x3_xglCdDiskCheck(void) {
+    return 3;
+}
+
+static void encode_solid(int width, int height, u8 r, u8 g, u8 b, u8 *outBuf, int *outSize) {
+    size_t pxBytes = (size_t)width * (size_t)height * 4u;
+    u8 *rgba = malloc(pxBytes);
+    JpegEncodeRequest enc;
+    size_t i;
+
+    ZTEST_CHECK(rgba != 0);
+    for (i = 0; i < pxBytes; i += 4) {
+        rgba[i + 0] = r;
+        rgba[i + 1] = g;
+        rgba[i + 2] = b;
+        rgba[i + 3] = 0x80;
+    }
+    x3_picture_area_set(0x3800, rgba, width, height);
+    memset(&enc, 0, sizeof(enc));
+    enc.outputBuffer = outBuf;
+    enc.frameBufferBase = 0x3800;
+    enc.width = (short)width;
+    enc.height = (short)height;
+    enc.luminanceQuality = 85;
+    enc.chrominanceQuality = 85;
+    enc.samplingMode = JPEG_SAMPLING_420;
+    ZTEST_CHECK_EQ(x3_xglJpegEncode(&enc), 0);
+    ZTEST_CHECK(enc.outputSize > 0);
+    *outSize = enc.outputSize;
+    x3_picture_area_set(0x3800, 0, 0, 0);
+    free(rgba);
+}
+
+static void test_205x179_clipping_and_pool_integrity(void) {
+    enum { W = 205, H = 179, PIXEL_BYTES = W * H * 4, RGB555_BYTES = W * H * 2, CANARY = 256 };
+    u8 jpegBuf[65536];
+    int jpegSize = 0;
+    u8 *rgbaOut;
+    u8 *rgb555Out;
+    JpegDecodeControl dec;
+    u32 freeBefore;
+    u32 freeAfter;
+    int i;
+
+    encode_solid(W, H, 180, 90, 45, jpegBuf, &jpegSize);
+
+    /* 32-bit decode must not write a single byte past W * H * 4. */
+    rgbaOut = malloc(PIXEL_BYTES + CANARY);
+    ZTEST_CHECK(rgbaOut != 0);
+    memset(rgbaOut, 0xA5, PIXEL_BYTES + CANARY);
+    memset(&dec, 0, sizeof(dec));
+    dec.jpegBytes = jpegBuf;
+    dec.decodedBuffer = rgbaOut;
+    ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, (size_t)jpegSize, PIXEL_BYTES), 0);
+    ZTEST_CHECK_EQ(dec.imageLimits.width, W);
+    ZTEST_CHECK_EQ(dec.imageLimits.height, H);
+    for (i = 0; i < CANARY; i++) {
+        ZTEST_CHECK_EQ(rgbaOut[PIXEL_BYTES + i], 0xA5);
+    }
+    ZTEST_CHECK(abs((int)rgbaOut[0] - 180) <= 4);
+    ZTEST_CHECK(abs((int)rgbaOut[1] - 90) <= 4);
+    ZTEST_CHECK(abs((int)rgbaOut[2] - 45) <= 4);
+    ZTEST_CHECK_EQ(rgbaOut[3], 0);
+    free(rgbaOut);
+
+    /* 16-bit RGB555 decode must not write a single byte past W * H * 2. */
+    rgb555Out = malloc(RGB555_BYTES + CANARY);
+    ZTEST_CHECK(rgb555Out != 0);
+    memset(rgb555Out, 0x5A, RGB555_BYTES + CANARY);
+    memset(&dec, 0, sizeof(dec));
+    dec.jpegBytes = jpegBuf;
+    dec.decodedBuffer = rgb555Out;
+    dec.pixelFormat = JPEG_PIXEL_FORMAT_RGB555;
+    ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, (size_t)jpegSize, RGB555_BYTES), 0);
+    for (i = 0; i < CANARY; i++) {
+        ZTEST_CHECK_EQ(rgb555Out[RGB555_BYTES + i], 0x5A);
+    }
+    free(rgb555Out);
+
+    /* Destination buffer too small is rejected cleanly without touching it. */
+    rgbaOut = malloc(1024);
+    memset(rgbaOut, 0xCC, 1024);
+    memset(&dec, 0, sizeof(dec));
+    dec.jpegBytes = jpegBuf;
+    dec.decodedBuffer = rgbaOut;
+    ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, (size_t)jpegSize, 1024), -1);
+    ZTEST_CHECK_EQ(rgbaOut[0], 0xCC);
+    free(rgbaOut);
+
+    /* Inside Data mode's real pool (0x9800 source + 0x25000 destination), decoding 205x179,
+     * oversized (>0x9800 bytes), large-resolution (320x240), progressive SOF2, grayscale, and
+     * corrupt/zeroed thumbnails through x3_memoryCodePictureRead must never crash or corrupt
+     * the adjacent free pool block header. */
+    x3_poolInit(x3_memUpperAt(0x00F00000u), 0x1100000);
+    x3_allocateBuffers();
+    x3_memoryCodeEventScreenInit();
+    freeBefore = x3_poolBlockLargestFree();
+    ZTEST_CHECK(freeBefore > 0x1000000u);
+
+    /* Standard 205x179 thumbnail (like jpg\mcimg_7000.jpg). */
+    gFakeFileBytes = jpegBuf;
+    gFakeFileSize = jpegSize;
+    ZTEST_CHECK_EQ(x3_memoryCodePictureRead(7000), 1);
+    ZTEST_CHECK_EQ(x3_poolBlockLargestFree(), freeBefore);
+
+    /* Oversized (>0x9800 bytes) 320x240 thumbnail (overflows both 0x9800 source and 0x25000 dest). */
+    {
+        u8 *bigJpeg = calloc(1, 0x10000);
+        int bigSize = 0;
+
+        ZTEST_CHECK(bigJpeg != 0);
+        encode_solid(320, 240, 200, 60, 80, bigJpeg, &bigSize);
+        ZTEST_CHECK(bigSize > 0 && bigSize < 0x10000);
+        /* Pad file size past 0x9800 to simulate a large high-quality modded JPEG. */
+        gFakeFileBytes = bigJpeg;
+        gFakeFileSize = 0xC000;
+        ZTEST_CHECK_EQ(x3_memoryCodePictureRead(7000), 1);
+        ZTEST_CHECK_EQ(x3_poolBlockLargestFree(), freeBefore);
+        free(bigJpeg);
+    }
+
+    /* Progressive SOF2 thumbnail. */
+    gFakeFileBytes = kProgressiveJpeg;
+    gFakeFileSize = (s32)sizeof(kProgressiveJpeg);
+    ZTEST_CHECK_EQ(x3_memoryCodePictureRead(7000), 1);
+    ZTEST_CHECK_EQ(x3_poolBlockLargestFree(), freeBefore);
+
+    /* Grayscale 1-component thumbnail. */
+    gFakeFileBytes = kGrayscaleJpeg;
+    gFakeFileSize = (s32)sizeof(kGrayscaleJpeg);
+    ZTEST_CHECK_EQ(x3_memoryCodePictureRead(7000), 1);
+    ZTEST_CHECK_EQ(x3_poolBlockLargestFree(), freeBefore);
+
+    /* Corrupt/zeroed thumbnail file. */
+    {
+        u8 zeros[2048];
+        memset(zeros, 0, sizeof(zeros));
+        gFakeFileBytes = zeros;
+        gFakeFileSize = (s32)sizeof(zeros);
+        ZTEST_CHECK_EQ(x3_memoryCodePictureRead(7000), 1);
+        ZTEST_CHECK_EQ(x3_poolBlockLargestFree(), freeBefore);
+    }
+
+    x3_jpegBuffersRelease();
+    /* Double-release with null pointers must be safe. */
+    x3_jpegBuffersRelease();
+    freeAfter = x3_poolBlockLargestFree();
+    ZTEST_CHECK(freeAfter > freeBefore);
+}
+
+static void test_fill_bytes_and_non_baseline_and_corrupt(void) {
+    u8 out[32 * 32 * 4];
+    JpegDecodeControl dec;
+
+    /* Progressive SOF2 JPEG falls back cleanly and produces the expected orange pixels. */
+    memset(out, 0xEE, sizeof(out));
+    memset(&dec, 0, sizeof(dec));
+    dec.jpegBytes = (u8 *)kProgressiveJpeg;
+    dec.decodedBuffer = out;
+    ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, sizeof(kProgressiveJpeg), sizeof(out)), 0);
+    ZTEST_CHECK_EQ(dec.imageLimits.width, 16);
+    ZTEST_CHECK_EQ(dec.imageLimits.height, 16);
+    ZTEST_CHECK(abs((int)out[0] - 200) <= 6);
+    ZTEST_CHECK(abs((int)out[1] - 100) <= 6);
+    ZTEST_CHECK(abs((int)out[2] - 50) <= 6);
+    ZTEST_CHECK_EQ(out[3], 0);
+
+    /* Grayscale 1-component JPEG falls back cleanly. */
+    memset(out, 0xEE, sizeof(out));
+    memset(&dec, 0, sizeof(dec));
+    dec.jpegBytes = (u8 *)kGrayscaleJpeg;
+    dec.decodedBuffer = out;
+    ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, sizeof(kGrayscaleJpeg), sizeof(out)), 0);
+    ZTEST_CHECK_EQ(dec.imageLimits.width, 16);
+    ZTEST_CHECK_EQ(dec.imageLimits.height, 16);
+    ZTEST_CHECK(abs((int)out[0] - 160) <= 4);
+    ZTEST_CHECK(abs((int)out[1] - 160) <= 4);
+    ZTEST_CHECK(abs((int)out[2] - 160) <= 4);
+    ZTEST_CHECK_EQ(out[3], 0);
+
+    /* Standard baseline JPEG with 0xFF 0xFF fill bytes before markers decodes cleanly. */
+    {
+        u8 base[16384];
+        u8 padded[16384];
+        int baseSize = 0;
+        size_t pos = 0;
+
+        encode_solid(16, 16, 40, 120, 210, base, &baseSize);
+        padded[pos++] = 0xFF;
+        padded[pos++] = 0xD8;
+        padded[pos++] = 0xFF; /* extra 0xFF fill byte before first marker */
+        padded[pos++] = 0xFF;
+        memcpy(padded + pos, base + 2, (size_t)(baseSize - 2));
+        pos += (size_t)(baseSize - 2);
+
+        memset(&dec, 0, sizeof(dec));
+        dec.jpegBytes = padded;
+        dec.decodedBuffer = out;
+        ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, pos, sizeof(out)), 0);
+        ZTEST_CHECK_EQ(dec.imageLimits.width, 16);
+        ZTEST_CHECK_EQ(dec.imageLimits.height, 16);
+        ZTEST_CHECK(abs((int)out[0] - 40) <= 4);
+        ZTEST_CHECK(abs((int)out[1] - 120) <= 4);
+        ZTEST_CHECK(abs((int)out[2] - 210) <= 4);
+    }
+
+    /* Zeroed buffer (as after a failed CD read) returns -1 without scanning past bounds. */
+    {
+        u8 zeros[64];
+        memset(zeros, 0, sizeof(zeros));
+        memset(&dec, 0, sizeof(dec));
+        dec.jpegBytes = zeros;
+        dec.decodedBuffer = out;
+        ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, sizeof(zeros), sizeof(out)), -1);
+    }
+
+    /* 16-bit DQT (Pq = 1, length = 131) must not underflow u16 remaining counter. */
+    {
+        u8 dqt16[140];
+        memset(dqt16, 0, sizeof(dqt16));
+        dqt16[0] = 0xFF;
+        dqt16[1] = 0xD8;
+        dqt16[2] = 0xFF;
+        dqt16[3] = 0xDB;
+        dqt16[4] = 0x00;
+        dqt16[5] = 131;
+        dqt16[6] = 0x10; /* Pq = 1, Tq = 0 */
+        dqt16[135] = 0xFF;
+        dqt16[136] = 0xD9;
+        memset(&dec, 0, sizeof(dec));
+        dec.jpegBytes = dqt16;
+        dec.decodedBuffer = out;
+        ZTEST_CHECK_EQ(x3_xglJpegDecodeBounded(&dec, sizeof(dqt16), sizeof(out)), -1);
+    }
+
+    /* Truncated segments at every prefix of a valid JPEG must never crash. */
+    {
+        size_t cut;
+        for (cut = 0; cut < sizeof(kProgressiveJpeg); cut += 17) {
+            memset(&dec, 0, sizeof(dec));
+            dec.jpegBytes = (u8 *)kProgressiveJpeg;
+            dec.decodedBuffer = out;
+            (void)x3_xglJpegDecodeBounded(&dec, cut, sizeof(out));
+        }
+    }
+}
+
+static void test_data_mode_events_bounds(void) {
+    u8 *table = x3_stateKeyTableRoot;
+    s32 i;
+    s32 groupOffset = 0x40;
+    s32 stringOffset = 0x800;
+
+    /* Build a synthetic group with 25 EVE records (exceeding MCE.slots[20]). */
+    memset(table, 0, sizeof(x3_stateKeyTableRoot));
+    memcpy(table + (2 * 2 + 1) * 4, &groupOffset, sizeof(groupOffset));
+    memcpy(table + groupOffset + stringOffset, "Event", 6);
+    for (i = 0; i < 25; i++) {
+        u8 *rec = table + groupOffset + i * 32;
+        s32 strRel = stringOffset;
+
+        rec[0] = 'E';
+        rec[1] = 'V';
+        rec[2] = 'E';
+        rec[3] = 0;
+        memcpy(rec + 4, &strRel, 4);
+        memcpy(rec + 8, &strRel, 4);
+    }
+    x3_memoryCodeBuildEvents(2);
+    /* Must not overflow MCE.slots[20] or crash. */
+    x3_memoryCodeBuildEvents(-1);
+    x3_memoryCodeBuildEvents(99999);
+}
+
+int main(void) {
+    ZTEST_CHECK_EQ(zmem_reserve(ZMEM_DEFAULT_RANGE), Z_OK);
+    x3_memInit();
+    test_205x179_clipping_and_pool_integrity();
+    test_fill_bytes_and_non_baseline_and_corrupt();
+    test_data_mode_events_bounds();
+    zmem_release();
+    ZTEST_END();
+}

@@ -188,24 +188,31 @@ s32 x3_jpegLoadSync(const char *path) {
     if (biased < 0) {
         rounded = pixelCount + 0xFFE;
     }
-    memset(gJpegDecodeState.pixelBuffer, 0, (rounded >> 0xB) << 0xB);
-    memset(gJpegDecodeState.wideBuffer, 0, wideBytes);
-    x3_xglCdFileRequestClear(&request);
-    request.path = path;
-    request.fileBuffer = gJpegDecodeState.pixelBuffer;
-    request.callback = 0;
-    request.channel = 0;
-    readResult = x3_xglCdReadRecordPrepare(&request);
-    x3_xglCdWaitQueueDrain(0, 0, 0);
-    if (readResult == 0) {
-        return 0;
-    }
-    memset(&decodeArgs, 0, sizeof(decodeArgs));
-    decodeArgs.jpegBytes = (u8 *)gJpegDecodeState.pixelBuffer;
-    decodeArgs.decodedBuffer = (u8 *)gJpegDecodeState.wideBuffer;
-    x3_xglJpegDecode(&decodeArgs);
-    if (readResult != 0) {
-        jpegLruStore(path, gJpegDecodeState.wideBuffer, wideBytes);
+    {
+        s32 pixelBytes = (rounded >> 0xB) << 0xB;
+        s32 alignedSize = x3_xglCdGetAlignedFileSize(path);
+
+        if (alignedSize <= 0 || alignedSize > pixelBytes) {
+            return 0;
+        }
+        memset(gJpegDecodeState.pixelBuffer, 0, (size_t)pixelBytes);
+        memset(gJpegDecodeState.wideBuffer, 0, (size_t)wideBytes);
+        x3_xglCdFileRequestClear(&request);
+        request.path = path;
+        request.fileBuffer = gJpegDecodeState.pixelBuffer;
+        request.callback = 0;
+        request.channel = 0;
+        readResult = x3_xglCdReadRecordPrepare(&request);
+        x3_xglCdWaitQueueDrain(0, 0, 0);
+        if (readResult == 0) {
+            return 0;
+        }
+        memset(&decodeArgs, 0, sizeof(decodeArgs));
+        decodeArgs.jpegBytes = (u8 *)gJpegDecodeState.pixelBuffer;
+        decodeArgs.decodedBuffer = (u8 *)gJpegDecodeState.wideBuffer;
+        if (x3_xglJpegDecodeBounded(&decodeArgs, (size_t)alignedSize, (size_t)wideBytes) == 0) {
+            jpegLruStore(path, gJpegDecodeState.wideBuffer, wideBytes);
+        }
     }
     return readResult;
 }
@@ -229,10 +236,16 @@ void x3_jpegDecodeOnce(void *callbackParam) {
     decodeState = &gJpegDecodeState;
     decodeState->pollResult = pollResult;
     if (pollResult == 1) {
+        s32 pixelCount = gJpegImageSize.width * gJpegImageSize.height;
+        s32 biased = pixelCount + 0x7FF;
+        s32 rounded = biased < 0 ? pixelCount + 0xFFE : biased;
+        s32 pixelBytes = (rounded >> 0xB) << 0xB;
+        s32 wideBytes = jpegWideBufferBytes();
+
         memset(&decodeArgs, 0, sizeof(decodeArgs));
         decodeArgs.jpegBytes = (u8 *)decodeState->pixelBuffer;
         decodeArgs.decodedBuffer = (u8 *)decodeState->wideBuffer;
-        x3_xglJpegDecode(&decodeArgs);
+        x3_xglJpegDecodeBounded(&decodeArgs, (size_t)pixelBytes, (size_t)wideBytes);
         decodeState->decodeStage = 2;
     }
 }
@@ -258,8 +271,17 @@ s32 x3_jpegLoadAsync(const char *path) {
     if (biased < 0) {
         rounded = pixelCount + 0xFFE;
     }
-    memset(gJpegDecodeState.pixelBuffer, 0, (rounded >> 0xB) << 0xB);
-    memset(gJpegDecodeState.wideBuffer, 0, wideBytes);
+    {
+        s32 pixelBytes = (rounded >> 0xB) << 0xB;
+        s32 alignedSize = x3_xglCdGetAlignedFileSize(path);
+
+        if (alignedSize <= 0 || alignedSize > pixelBytes) {
+            gJpegDecodeState.decodeStage = 0;
+            return 0;
+        }
+        memset(gJpegDecodeState.pixelBuffer, 0, (size_t)pixelBytes);
+        memset(gJpegDecodeState.wideBuffer, 0, (size_t)wideBytes);
+    }
     gJpegDecodeState.decodeStage = 0;
     x3_xglCdFileRequestClear(&request);
     request.path = path;

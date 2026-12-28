@@ -66,6 +66,16 @@ ZsvPicture *zsv_picture_from_section(const void *data, uint32_t size, const void
 const uint8_t *zsv_picture_pixels(const ZsvPicture *p, int *width, int *height);
 void zsv_picture_free(ZsvPicture *p);
 
+/* Probes a JPEG image in memory for its pixel dimensions (at most 4096 on each side).
+ * Returns true when valid and stores *width and *height. */
+bool zsv_jpeg_info(const void *data, size_t size, int *width, int *height);
+/* Decodes a JPEG image (baseline, progressive, grayscale or YCbCr) into a newly allocated
+ * RGBA buffer (4 bytes per pixel, alpha 255). When fit_width > 0 and fit_height > 0 and either
+ * dimension exceeds them, the picture is scaled down to fit within fit_width x fit_height.
+ * Release with zsv_jpeg_free(). Returns null on invalid or unsupported input. */
+uint8_t *zsv_jpeg_decode_rgba(const void *data, size_t size, int fit_width, int fit_height, int *width, int *height);
+void zsv_jpeg_free(uint8_t *rgba);
+
 ZOHAR_EXTERN_C_END
 
 #endif

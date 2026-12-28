@@ -1,6 +1,8 @@
 #ifndef INCLUDE_MAIN_XGL_JPEG_H
 #define INCLUDE_MAIN_XGL_JPEG_H
 
+#include <stddef.h>
+
 #include "shared.h"
 
 /* The game's baseline JPEG decoder and encoder (src/main/xgl_jpeg.c). */
@@ -87,8 +89,14 @@ typedef struct JpegEncodeRequest {
 } JpegEncodeRequest;
 
 /* Decodes the picture of a JpegDecodeControl. Callers pass several compatible views of the
- * request, hence the untyped parameter. Returns 0. */
+ * request, hence the untyped parameter. Returns 0, or -1 on invalid or truncated input. */
 int x3_xglJpegDecode(void *request_address);
+/* Bounded form of x3_xglJpegDecode: source_bytes limits reads from jpegBytes (0 uses the
+ * remaining room in game memory when applicable) and dest_bytes limits writes to decodedBuffer
+ * (0 uses the remaining room in game memory when applicable). Non-baseline JPEGs (such as
+ * progressive SOF2 or grayscale) fall back to the general decoder when source_bytes is known.
+ * Returns 0 on success, -1 on invalid, truncated or oversized input. */
+int x3_xglJpegDecodeBounded(void *request_address, size_t source_bytes, size_t dest_bytes);
 /* Encodes the rectangle of the request. Returns 0, or -1 when the pixels could not be read,
  * in which case outputSize is 0. */
 int x3_xglJpegEncode(JpegEncodeRequest *request);

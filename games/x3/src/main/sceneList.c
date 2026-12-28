@@ -36,14 +36,14 @@ char *x3_previewPathBuild(s32 entry) {
     return x3_gFontEscapeBuffer;
 }
 
-/* Decodes a JPEG image: builds a zeroed request for xglJpegDecode with the input and the output buffer. */
+/* Decodes a JPEG image: builds a zeroed request for xglJpegDecodeBounded with the input and the output buffer. */
 void x3_jpegDecode(void *previewPicture, void *jpegInput) {
     JpegDecodeControl jpegRequest;
 
     memset(&jpegRequest, 0, sizeof(jpegRequest));
     jpegRequest.jpegBytes = jpegInput;
     jpegRequest.decodedBuffer = previewPicture;
-    x3_xglJpegDecode(&jpegRequest);
+    x3_xglJpegDecodeBounded(&jpegRequest, 0xE000, 0xE000);
 }
 
 /* A preview picture is 128 x 112 pixels of 32 bits, 0xE000 bytes. */

@@ -952,12 +952,13 @@ bool save_anywhere_on(void *user) {
     return g_save_anywhere && zcfg_get_bool(g_save_anywhere);
 }
 
-/* ZGameRunArgs.quick_heal_on, quick_heal_priority, quick_heal_confirm_on, fast_text_on. */
+/* ZGameRunArgs.quick_heal_on, quick_heal_priority, quick_heal_confirm_on, fast_text_on, auto_set_on. */
 ZcfgOption *g_quick_heal = nullptr;
 ZcfgOption *g_quick_heal_priority = nullptr;
 ZcfgOption *g_quick_heal_notice = nullptr;
 ZcfgOption *g_quick_heal_confirm = nullptr;
 ZcfgOption *g_fast_text = nullptr;
+ZcfgOption *g_auto_set = nullptr;
 bool quick_heal_on(void *user) {
     (void)user;
     return g_quick_heal && zcfg_get_bool(g_quick_heal);
@@ -975,6 +976,10 @@ bool quick_heal_confirm_on(void *user) {
 bool fast_text_on(void *user) {
     (void)user;
     return g_fast_text && zcfg_get_bool(g_fast_text);
+}
+bool auto_set_on(void *user) {
+    (void)user;
+    return g_auto_set && zcfg_get_bool(g_auto_set);
 }
 
 /* ZGameRunArgs.quick_heal_notice: formats the outcome in the interface language and queues it for
@@ -1962,12 +1967,14 @@ int app_run_session(const AppArgs &args) {
     g_quick_heal_notice = field_options.quick_heal_notice;
     g_quick_heal_confirm = field_options.quick_heal_confirm;
     g_fast_text = field_options.fast_text;
+    g_auto_set = field_options.auto_set;
     run.quick_heal_on = quick_heal_on;
     run.quick_heal_priority = quick_heal_priority;
     run.quick_heal_notice = quick_heal_notice;
     run.quick_heal_confirm_on = quick_heal_confirm_on;
     run.quick_heal_notice_detail = quick_heal_notice_detail;
     run.fast_text_on = fast_text_on;
+    run.auto_set_on = auto_set_on;
     run.disable_font_shadow = !mod_font_shadow;
     run.font_margin = mod_font_margin;
     run.caption_background = mod_caption_background;
@@ -1999,6 +2006,7 @@ int app_run_session(const AppArgs &args) {
     g_quick_heal_notice = nullptr;
     g_quick_heal_confirm = nullptr;
     g_fast_text = nullptr;
+    g_auto_set = nullptr;
     heap_trim_stop(heap_trim);
     zdbg_freecam_set_save(nullptr, nullptr);
     detectors_end();

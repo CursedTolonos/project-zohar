@@ -1,6 +1,7 @@
 #include "main/menu_pages_draw.h"
 #include "main/step_loop.h"
 #include "common.h"
+#include "x1_auto_set.h"
 #include "shared.h"
 #include "main/window_tex_load.h"
 #include "window_tex_load.h"
@@ -1010,6 +1011,7 @@ void x1_UmnkosmosSpecialSet(void) {
 
     for (;;) {
         short item;
+        int known;
 
         if (index >= 4)
             return;
@@ -1017,7 +1019,10 @@ void x1_UmnkosmosSpecialSet(void) {
         item = *special++;
         if (item == 0)
             return;
+        known = X1_OVERLAY_CALL(1, x1_dataSpecLearnGet)(2, item) != 0;
         X1_OVERLAY_CALL(1, x1_dataSpecLearnSet)(2, item);
+        if (!known)
+            x1_auto_set_tech(2, item); /* PORT: field.auto_set */
     }
 }
 

@@ -2,6 +2,7 @@
  * OV01 original TU 5: 0x00a191c0..0x00a1d348 (93 functions)
  */
 #include "common.h"
+#include "x1_auto_set.h"
 #include "ov01/actor.h"
 #include "data_unit_org_get.h"
 #include "ov01/calc.h"
@@ -209,6 +210,8 @@ extern void *x1_dataUnitFileGet(BattleUnit *unit, int charaId);
 extern int x1_dataUnitFileLoadMot(BattleUnit *unit, int motionId, int slot, UnitFileInfo *file);
 
 extern void x1_dataSpecLearnSet(int cid, int specialId);
+extern int x1_dataEtherLearnGet(int cid, int techniqueId);
+extern short x1_dataSpecLearnGet(int cid, int specialId);
 
 /*
  * Teaches the ether technique and special technique mapped to selector 1 to 8.
@@ -259,10 +262,19 @@ void x1_dataEtherTecSet(int selector) {
     }
 
     if (techniqueId != 0) {
+        /* PORT: field.auto_set, only the first time: a script may teach again what the player took out. */
+        const int known = x1_dataEtherLearnGet(etherType, techniqueId) != 0;
+
         x1_dataEtherLearnSet(etherType, techniqueId, selector);
+        if (!known)
+            x1_auto_set_ether(etherType, techniqueId);
     }
     if (specialId != 0) {
+        const int known = x1_dataSpecLearnGet(etherType, specialId) != 0;
+
         x1_dataSpecLearnSet(etherType, specialId);
+        if (!known)
+            x1_auto_set_tech(etherType, specialId);
     }
 }
 

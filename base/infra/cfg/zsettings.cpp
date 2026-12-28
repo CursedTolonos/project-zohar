@@ -86,6 +86,7 @@ const Place kPlaces[] = {
     {"field.quick_heal_confirm", "game", "field"},
     {"field.quick_heal_notice", "game", "field"},
     {"field.fast_text", "game", "field"},
+    {"field.auto_set", "game", "field"},
     {"ui.language", "ui", ""},
     {"ui.font_size", "ui", ""},
     {"files.dump_textures", "mods", "tools"},

@@ -2,6 +2,7 @@
  * OV01 original TU 4: 0x00a10bb8..0x00a191c0 (116 functions)
  */
 #include "common.h"
+#include "x1_auto_set.h"
 #include "ov01/actor.h"
 #include "quadword.h"
 #include "main/xgl_2.h"
@@ -4077,6 +4078,15 @@ extern int x1_dataBoxInc(int category, int id);
 extern int x1_dataMoneyBoxInc(int amount);
 void x1_calcResultSub(BattleUnit *unit, CalcReward *total, int memberCount, CalcResultEntry *entry);
 
+/* PORT: sets the specs that calcLvUp has just listed in res, the ids from word 8 and their count in word 14, in free
+ * slots (field.auto_set). */
+static void calcAutoSetSpecs(int cid, const int *res) {
+    int i;
+
+    for (i = 0; i < res[14] && i < 6; i++)
+        x1_auto_set_tech(cid, res[8 + i]);
+}
+
 /*
  * Gives the battle's rewards: box items and money first, then each living
  * unit's share of the experience and any level-up, recorded as 15 words per
@@ -4188,6 +4198,7 @@ int x1_calcResult(int *results) {
                 results[6] = org->maxHp - hpBefore;
                 results[7] = org->maxEp - epBefore;
                 printf(x1_calcLvUPIDText, charaId, org->level);
+                calcAutoSetSpecs(charaId, results);
             }
             results += 15;
         }
@@ -4219,6 +4230,7 @@ int x1_calcResult(int *results) {
             x1_calcResultSub(&fakeUnitPl.unit, (CalcReward *)totalGain, aliveCount, (CalcResultEntry *)resultBuf);
             if (x1_calcLvUp(partyCharaId, resultBuf[1], (char *)resultBuf)) {
                 printf(x1_calcAltLvUPIDText, partyCharaId, x1_calcUPGet(&fakeUnitPl.unit)->level);
+                calcAutoSetSpecs(partyCharaId, resultBuf);
             }
         }
     }

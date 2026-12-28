@@ -1,4 +1,5 @@
 #include "common.h"
+#include "x2_auto_set.h"
 #include "x2_cheats.h"
 #include "main/yg2path.h"
 #include "main/xgl_render.h"
@@ -3726,10 +3727,17 @@ int x2_menuSkillChargeStep(ControlSlot *slot) {
     case 6:
         if (x2_menuChoiceOpenFlag != 0) {
             if (x2_choiceGetResult() == 0) {
+                int slotComplete;
+
                 flagsBefore = x2_ptGetMenuMember()->buffer->openGroup;
                 ctx = x2_ptGetMenuMember();
-                if (x2_selectionApplyEntry(ctx, skillBoardCursorTable[0].cursor, skillBoardCursorTable[1].cursor,
-                                        skillBoardCursorTable[2].cursor) != 0) {
+                slotComplete = x2_selectionApplyEntry(ctx, skillBoardCursorTable[0].cursor,
+                                                      skillBoardCursorTable[1].cursor, skillBoardCursorTable[2].cursor);
+                /* PORT: field.auto_set */
+                x2_auto_set_skill(ctx, x2_selectionRecordIndex(skillBoardCursorTable[0].cursor,
+                                                               skillBoardCursorTable[1].cursor,
+                                                               skillBoardCursorTable[2].cursor));
+                if (slotComplete != 0) {
                     x2_countdownInit(x2_menuMainTxdEntry(skillBoardCursorTable[0].cursor + 0x36), 300);
                     x2_msgBufferAppend(" ");
                     x2_msgBufferAppend(x2_menuMainTxdEntry(skillBoardCursorTable[1].cursor + 0x3A));

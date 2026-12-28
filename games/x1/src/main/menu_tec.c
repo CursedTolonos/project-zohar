@@ -1884,6 +1884,14 @@ int x1_MenuTecTypeCheck(int chrNo, int bit) {
     return x1_MenuTecSaveDataGet(chrNo)->speed[tecNo] == 1;
 }
 
+/* PORT: whether the set list accepts the technique in the slot (MENU_TEC_STATE_SET_LIST): one of the slot's range and,
+ * in the first two slots, one whose speed was raised. For x1_auto_set_tech. */
+int x1_MenuTecSlotAccepts(int chrNo, int slot, int tecNo) {
+    const unsigned char *table = chrNo == MENU_CHAR_JR ? MenuTecTrgTbl01 : MenuTecTrgTbl00;
+
+    return x1_MenuTecTrgCheck(tecNo) == table[slot] && (slot >= 2 || x1_MenuTecTypeCheck(chrNo, tecNo));
+}
+
 /* Rebuilds the technique list, storing the number of equipped slots for each entry. */
 void x1_MenuTecListMake00(void) {
     short *techniqueIds;

@@ -14,4 +14,5 @@ void field_register_options(ZcfgRegistry *r, FieldOptions *out) {
     out->quick_heal_confirm = zcfg_register_bool(r, "field.quick_heal_confirm", true, &now);
     out->quick_heal_notice = zcfg_register_bool(r, "field.quick_heal_notice", true, &now);
     out->fast_text = zcfg_register_bool(r, "field.fast_text", false, &now);
+    out->auto_set = zcfg_register_bool(r, "field.auto_set", false, &now);
 }

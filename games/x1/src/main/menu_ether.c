@@ -1,4 +1,5 @@
 #include "common.h"
+#include "x1_auto_set.h"
 #include "main/step_loop.h"
 #include "main/menu_pages_draw.h"
 #include "main/menu_top_command_check.h"
@@ -2812,6 +2813,8 @@ static void MenuEtherStep(void) {
                 PlayerRecord *character;
 
                 X1_OVERLAY_CALL(1, x1_dataEtherLearnSet)(x1_MenuWork.chrNo, x1_MenuEtherDataGet(x1_MenuWork.etherId)[x1_MenuWork.slotCursor], 0);
+                /* PORT: field.auto_set */
+                x1_auto_set_ether(x1_MenuWork.chrNo, x1_MenuEtherDataGet(x1_MenuWork.etherId)[x1_MenuWork.slotCursor]);
                 character = (PlayerRecord *)X1_OVERLAY_CALL(1, x1_dataPlChaGet)(x1_MenuWork.chrNo);
                 character->ether_points -= X1_OVERLAY_CALL(1, x1_dataEthGet)(x1_MenuWork.etherId)->pointCost;
                 x1_MenuSortSet(0, ETHER_SORT_KIND, x1_MenuWork.chrNo);
@@ -2899,6 +2902,7 @@ static void MenuEtherStep(void) {
                 int i;
 
                 X1_OVERLAY_CALL(1, x1_dataEtherLearnSet)(x1_MenuWork.targetChrNo, x1_MenuWork.etherId, 0);
+                x1_auto_set_ether(x1_MenuWork.targetChrNo, x1_MenuWork.etherId); /* PORT: field.auto_set */
                 character = (PlayerRecord *)X1_OVERLAY_CALL(1, x1_dataPlChaGet)(x1_MenuWork.chrNo);
                 character->ether_points -= X1_OVERLAY_CALL(1, x1_dataEthGet)(x1_MenuWork.etherId)->pointCost / 2;
                 rows = x1_MenuListGet(1);

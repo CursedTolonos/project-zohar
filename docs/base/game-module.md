@@ -128,6 +128,7 @@ Both games give their models as glTF ([models as glTF](model-forms.md)) and thei
 | `quick_heal_on` | Whether pressing R3 in the field heals every party member to maximum HP (`field.quick_heal`), called with `service_user` from the game's threads. Null when the program has no such setting |
 | `quick_heal_priority` | Which resource quick heal uses first (`field.quick_heal_priority`: `ZGAME_QUICK_HEAL_ITEMS_FIRST` or `ZGAME_QUICK_HEAL_SKILLS_FIRST`), called with `service_user` from the game's threads. Null defaults to items first |
 | `quick_heal_notice` | Reports the outcome (`ZGAME_QUICK_HEAL_*`) and counts (`items_used`, `ep_spent`) of a field quick heal so the program can show a short localized notice over the picture. Called with `service_user` from the game's threads. May be null |
+| `auto_set_on` | Whether an ability learned in play is set in a free slot by itself (`field.auto_set`), called with `service_user` from the game's threads. Null defaults to false |
 | `program` | The label of the program the mounted data were converted from (`ZGameDataIdentity.program`), which keys the game's saves, or null when the converter could not tell; the game then takes the program its code follows |
 
 ### Exit reasons

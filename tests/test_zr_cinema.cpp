@@ -837,7 +837,8 @@ void test_depth_feather_defocus() {
     }
 
     {
-        /* NEAR mode (replaces binary mask test) + FAR_MASK mode (smooth alpha ramp). */
+        /* NEAR mode (replaces binary mask test) + FAR_MASK mode (smooth near-side alpha ramp,
+         * strictly 0 at and behind the foreground plane so in-focus characters stay sharp). */
         ZrFrame *f = zr_frame_begin(ctx);
         zr_clear(f, true, true, 0xff000000u);
         zr_frame_note_view(f, &view);
@@ -847,9 +848,10 @@ void test_depth_feather_defocus() {
         scene.depth_test = ZR_DEPTH_GEQUAL;
         scene.depth_write = 1;
         zr_2d_set_state(f, &scene);
-        draw_depth_band(f, 0, 170, 4.0f, 20, 20, 20, 128);
-        draw_depth_band(f, 170, 340, 8.2f, 20, 20, 20, 128);
-        draw_depth_band(f, 340, 512, 15.0f, 20, 20, 20, 128);
+        draw_depth_band(f, 0, 128, 4.0f, 20, 20, 20, 128);
+        draw_depth_band(f, 128, 256, 8.2f, 20, 20, 20, 128);
+        draw_depth_band(f, 256, 384, 11.0f, 20, 20, 20, 128);
+        draw_depth_band(f, 384, 512, 15.0f, 20, 20, 20, 128);
 
         ZrState near_blur = {};
         zr_state_default(&near_blur);
@@ -864,7 +866,7 @@ void test_depth_feather_defocus() {
         draw_depth_band(f, 0, 512, 10.0f, 220, 220, 220, 128);
         zr_frame_set_depth_feather(f, ZR_DEPTH_FEATHER_OFF);
 
-        /* FAR_MASK alpha ramp behind z=10m (alpha was 255 from scene; behind 10m ramps down to 0). */
+        /* FAR_MASK alpha ramp in front of z=10m: 255 far in front, feathered near 10m, strictly 0 behind. */
         ZrState mask = {};
         zr_state_default(&mask);
         mask.depth_test = ZR_DEPTH_GREATER;
@@ -878,18 +880,24 @@ void test_depth_feather_defocus() {
 
         std::vector<uint8_t> px(static_cast<size_t>(ZR_GAME_WIDTH) * ZR_GAME_HEIGHT * 4);
         ZTEST_CHECK_EQ(zr_target_read(ctx, 0, 0, ZR_GAME_WIDTH, ZR_GAME_HEIGHT, px.data()), Z_OK);
-        const int r_near = px[(224 * ZR_GAME_WIDTH + 85) * 4];
-        const int r_mid = px[(224 * ZR_GAME_WIDTH + 255) * 4];
-        const int r_far = px[(224 * ZR_GAME_WIDTH + 425) * 4];
-        const int a_near = px[(224 * ZR_GAME_WIDTH + 85) * 4 + 3];
-        const int a_far = px[(224 * ZR_GAME_WIDTH + 425) * 4 + 3];
-        std::printf("depth feather 720p NEAR: near=%d mid=%d far=%d | FAR_MASK a_near=%d a_far=%d\n", r_near, r_mid,
-                    r_far, a_near, a_far);
+        const int r_near = px[(224 * ZR_GAME_WIDTH + 64) * 4];
+        const int r_mid = px[(224 * ZR_GAME_WIDTH + 192) * 4];
+        const int r_behind = px[(224 * ZR_GAME_WIDTH + 320) * 4];
+        const int r_far = px[(224 * ZR_GAME_WIDTH + 448) * 4];
+        const int a_near = px[(224 * ZR_GAME_WIDTH + 64) * 4 + 3];
+        const int a_mid = px[(224 * ZR_GAME_WIDTH + 192) * 4 + 3];
+        const int a_behind = px[(224 * ZR_GAME_WIDTH + 320) * 4 + 3];
+        const int a_far = px[(224 * ZR_GAME_WIDTH + 448) * 4 + 3];
+        std::printf("depth feather 720p NEAR: near=%d mid=%d behind=%d far=%d | FAR_MASK a=%d,%d,%d,%d\n", r_near,
+                    r_mid, r_behind, r_far, a_near, a_mid, a_behind, a_far);
         ZTEST_CHECK(r_near >= 218);
         ZTEST_CHECK(r_mid > 60 && r_mid < 180);
+        ZTEST_CHECK_EQ(r_behind, 20);
         ZTEST_CHECK_EQ(r_far, 20);
         ZTEST_CHECK(a_near >= 250);
-        ZTEST_CHECK(a_far < 40);
+        ZTEST_CHECK(a_mid > 60 && a_mid < 200);
+        ZTEST_CHECK_EQ(a_behind, 0);
+        ZTEST_CHECK_EQ(a_far, 0);
     }
 
     {

@@ -1332,7 +1332,7 @@ std::string soft_particle_tail(int group) {
            "    let df_mode = df & 3u;\n"
            "    let fade = soft_depth_feather(soft_depth, soft_params, in.position.xy, in.position.z, df_mode);\n"
            "    if (df_mode == 3u) {\n"
-           "        return vec4f(0.0, 0.0, 0.0, 1.0 - fade);\n"
+           "        return vec4f(0.0, 0.0, 0.0, fade);\n"
            "    }\n"
            "    let df_alpha = (df >> 2u) & 3u;\n"
            "    let fw = draw_flags_w();\n"

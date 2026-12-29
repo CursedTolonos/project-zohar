@@ -3158,6 +3158,7 @@ void ZrContext::execute(ZrFrame *frame) {
                     if (!desc.blend_enable && desc.color_mask == ZR_COLOR_MASK_ALPHA &&
                         params.alpha_test == ZR_ATEST_ALWAYS && !params.alpha_test_invert &&
                         (desc.depth_test == ZR_DEPTH_GREATER || desc.depth_test == ZR_DEPTH_GEQUAL)) {
+                        desc.depth_test = ZR_DEPTH_ALWAYS;
                         want_feather = true;
                         feather_param = ZR_DEPTH_FEATHER_FAR_MASK;
                     }

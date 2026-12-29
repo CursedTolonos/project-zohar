@@ -1178,20 +1178,22 @@ fn soft_particle_fade(depth_tex: texture_2d<f32>, soft_params: vec4f, position: 
 
 // Smooth depth-plane feathering for screen-space defocus/blur draws (packed1.y bits 0..1):
 //   mode 0: standard soft-particle intersection fade
-//   mode 1 (FAR) / 3 (FAR_MASK): 0 at and in front of plane Z, smoothstep to 1 behind plane Z
-//                                over max(frag_z * 0.55, 1.0) world units (1 on sky)
-//   mode 2 (NEAR):               0 at and behind plane Z (and sky), smoothstep to 1 in front of
-//                                plane Z over max(frag_z * 0.35, 0.5) world units
+//   mode 1 (FAR):      0 at and in front of plane Z, smoothstep to 1 behind plane Z
+//                      over max(frag_z * 0.55, 1.0) world units (1 on sky)
+//   mode 2 (NEAR) / 3 (FAR_MASK):
+//                      0 at and behind plane Z (and sky), smoothstep to 1 in front of
+//                      plane Z over max(frag_z * 0.35, 0.5) world units
 fn soft_depth_feather(depth_tex: texture_2d<f32>, soft_params: vec4f, position: vec2f,
                       stored_depth: f32, mode: u32) -> f32 {
     if (mode == 0u) {
         return soft_particle_fade(depth_tex, soft_params, position, stored_depth);
     }
+    let near_side = mode == 2u || mode == 3u;
     if (stored_depth <= 1e-6) {
         return 1.0;
     }
     if (stored_depth >= 0.9999) {
-        return select(1.0, 0.0, mode == 2u);
+        return select(1.0, 0.0, near_side);
     }
     let frag_z = occ_view_distance(stored_depth, soft_params.x, soft_params.y);
     if (frag_z <= 0.0) {
@@ -1201,13 +1203,13 @@ fn soft_depth_feather(depth_tex: texture_2d<f32>, soft_params: vec4f, position: 
     let coord = clamp(vec2i(position), vec2i(0), size);
     let scene_stored = textureLoad(depth_tex, coord, 0).r;
     if (scene_stored <= 1e-6) {
-        return select(1.0, 0.0, mode == 2u);
+        return select(1.0, 0.0, near_side);
     }
     let scene_z = occ_view_distance(scene_stored, soft_params.x, soft_params.y);
     if (scene_z <= 0.0) {
-        return select(1.0, 0.0, mode == 2u);
+        return select(1.0, 0.0, near_side);
     }
-    if (mode == 2u) {
+    if (near_side) {
         let feather = max(frag_z * 0.35, 0.5);
         return smoothstep(0.0, feather, max(frag_z - scene_z, 0.0));
     }

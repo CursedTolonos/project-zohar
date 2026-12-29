@@ -639,7 +639,7 @@
 "settings.video.materials.choice.classic" = "classic"
 "settings.video.materials.choice.pbr" = "PBR"
 "settings.video.dof.label" = "Depth of field (experimental)"
-"settings.video.dof" = "Softly blurs background and foreground outside the camera's focus, keeping menus and subtitles sharp.\n- Off: disabled.\n- Cutscenes: active on close-ups and widescreen cutscenes.\n- On: always active in 3D scenes."
+"settings.video.dof" = "Adds bokeh blur to out-of-focus backgrounds and foregrounds on top of the game's original defocus, keeping menus and subtitles sharp.\n- Off: original game defocus only.\n- Cutscenes: active on close-ups and widescreen cutscenes.\n- On: always active in 3D scenes."
 "settings.video.dof.choice.off" = "off"
 "settings.video.dof.choice.cutscenes" = "cutscenes"
 "settings.video.dof.choice.on" = "on"

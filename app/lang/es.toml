@@ -638,7 +638,7 @@
 "settings.video.materials.choice.classic" = "clásico"
 "settings.video.materials.choice.pbr" = "PBR"
 "settings.video.dof.label" = "Profundidad de campo (experimental)"
-"settings.video.dof" = "Desenfoca suavemente el fondo y el primer plano fuera de foco, manteniendo nítidos menús y subtítulos.\n- Desactivada: sin efecto.\n- Cinemáticas: activa en primeros planos y escenas panorámicas.\n- Activada: siempre activa en escenas 3D."
+"settings.video.dof" = "Añade desenfoque bokeh al fondo y primer plano fuera de foco sobre el desenfoque original del juego, manteniendo nítidos menús y subtítulos.\n- Desactivada: solo el desenfoque original del juego.\n- Cinemáticas: activa en primeros planos y escenas panorámicas.\n- Activada: siempre activa en escenas 3D."
 "settings.video.dof.choice.off" = "desactivada"
 "settings.video.dof.choice.cutscenes" = "cinemáticas"
 "settings.video.dof.choice.on" = "activada"

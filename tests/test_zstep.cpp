@@ -101,23 +101,51 @@ int main() {
     ZTEST_CHECK_EQ(zstep_frame_begin_measured(5000000, pieces), 2); /* taken as one logic frame */
     zstep_set_measured(0);
 
-    /* Switching from a non-zero measured phase to fixed-rate stepping never collapses the phase
-     * back to zero and never emits a spurious double tick, even for small denominators. */
-    const uint32_t dens[] = {2u, 4u, 8u};
+    /* Switching from a non-zero measured phase to fixed-rate stepping preserves the exact phase
+     * without rounding error, never collapsing to zero and never drifting across beat cycles. */
+    const uint32_t dens[] = {2u, 3u, 4u, 8u};
     for (uint32_t den : dens) {
         zstep_set_rates(1, den);
         ZTEST_CHECK_EQ(zstep_frame_begin_measured(1000, pieces), 1);
         ZTEST_CHECK_EQ(pieces[0].tick, 1);
+        ZTEST_CHECK_EQ(zstep_next_ticks(), 0);
         ZTEST_CHECK_EQ(zstep_frame_begin(pieces), 1);
         ZTEST_CHECK_EQ(pieces[0].tick, 0);
 
         zstep_set_rates(1, den);
         ZTEST_CHECK_EQ(zstep_frame_begin_measured(999000, pieces), 1);
         ZTEST_CHECK_EQ(pieces[0].tick, 1);
-        ZTEST_CHECK_EQ(zstep_frame_begin(pieces), 1);
+        /* Advancing by 1/den from 0.999 crosses the logic-frame boundary into a split frame. */
+        ZTEST_CHECK_EQ(zstep_next_ticks(), 1);
+        ZTEST_CHECK_EQ(zstep_frame_begin(pieces), 2);
         ZTEST_CHECK_EQ(pieces[0].tick, 0);
-        ZTEST_CHECK_EQ(zstep_frame_begin(pieces), 1);
-        ZTEST_CHECK_EQ(pieces[0].tick, 1);
+        ZTEST_CHECK_EQ(pieces[1].tick, 1);
+        ZTEST_CHECK(std::fabs(pieces[0].dt - 0.001f) < 1e-6f);
+    }
+
+    /* Repeated late-to-normal transitions (such as 120 FPS beating against a 144 Hz VSync display,
+     * or 90 FPS with a non-terminating 1/3 step) must accumulate zero cumulative phase drift. */
+    const struct {
+        uint32_t picture;
+        uint32_t late_step;
+    } beat_cases[] = {
+        {120000u, 290626u}, /* 120 FPS on 144 Hz (used to drift -4 s per 100 s) */
+        {120000u, 380000u}, /* 120 FPS rounding up (used to drift +22 s per 100 s) */
+        {90000u, 416667u},  /* 90 FPS with 1/3 remainder carry */
+    };
+    for (const auto &bc : beat_cases) {
+        zstep_set_rates(30000, bc.picture);
+        double expected_logic = 0.0;
+        double actual_logic = 0.0;
+        for (int i = 0; i < 12000; i++) {
+            const int n = (i % 4 == 1) ? zstep_frame_begin_measured(bc.late_step, pieces) : zstep_frame_begin(pieces);
+            expected_logic += (i % 4 == 1) ? static_cast<double>(bc.late_step) / 1000000.0
+                                           : 30000.0 / static_cast<double>(bc.picture);
+            for (int p = 0; p < n; p++)
+                actual_logic += static_cast<double>(pieces[p].dt);
+        }
+        ZTEST_CHECK(std::fabs(actual_logic - expected_logic) < 1e-3);
+        ZTEST_CHECK(std::fabs(static_cast<double>(zstep_ticks()) - expected_logic) < 1.5);
     }
 
     /* Live logic-length changes preserve monotonic frames and ticks, and large denominators reduce. */

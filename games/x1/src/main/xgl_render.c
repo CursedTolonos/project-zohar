@@ -231,7 +231,9 @@ static void xglRenderSyncMove(void) {
             unsigned int planned = (unsigned int)(1000000ull * num / den);
             unsigned int actual = zrt_clock_wait_span(RENDER_VSYNC_PER_FRAME, num, den, span.ticks != 0, &late);
 
-            x1_xglStepElapsed(actual > planned + planned / 16 ? actual : 0);
+            if (actual > planned) {
+                x1_xglStepLate(actual - planned);
+            }
         }
         x1_VSyncCount = 0;
         return;

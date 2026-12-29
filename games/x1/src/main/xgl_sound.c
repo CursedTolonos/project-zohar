@@ -10,6 +10,7 @@
 #include "main/xgl_cd.h"
 #include "main/xgl_font.h"
 #include "main/game_loop_state.h"
+#include "x1_movie.h"
 
 #define SOUND_PAN_HALF_TURN 3.1415927f
 
@@ -640,6 +641,7 @@ void x1_xglSoundStreamOpenPcm(int stream, const char *source) {
             } while (x1_SsdGetResultValue(&result) < 0);
             state->playback.segment_index = 0;
             state->playback.type = SOUND_STREAM_PCM;
+            x1_movie_clock_follow_sound(state, 1);
         }
     }
 }
@@ -666,6 +668,8 @@ void x1_xglSoundStreamOpenVagStereoParam(int stream, const char *source, int pit
             } while (x1_SsdGetResultValue(&result) < 0);
             state->playback.segment_index = 0;
             state->playback.type = SOUND_STREAM_VAG_STEREO;
+            /* PORT: lock the frame clock to the audio timeline while a cutscene voice stream plays. */
+            x1_movie_clock_follow_sound(state, 1);
         }
     }
 }
@@ -700,6 +704,8 @@ void x1_xglSoundStreamOpenVagMultiParam(int stream, const char *source, int pitc
             } while (x1_SsdGetResultValue(&result) < 0);
             state->playback.segment_index = 0;
             state->playback.type = SOUND_STREAM_VAG_MULTI;
+            /* PORT: lock the frame clock to the audio timeline while a cutscene voice stream plays. */
+            x1_movie_clock_follow_sound(state, 1);
         }
     }
 }
@@ -719,6 +725,7 @@ void x1_xglSoundStreamStop(int stream) {
     }
 
     state = &x1_SoundWork.stream;
+    x1_movie_clock_follow_sound(state, 0);
     x1_xglCdStreamClose(&state->cd);
     type = state->playback.type;
     switch (type) {

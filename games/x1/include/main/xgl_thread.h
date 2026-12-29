@@ -41,10 +41,12 @@ uint64_t x1_xglStepLogicFrame(void);
 uint64_t x1_xglStepDrawLogicFrame(void);
 /* Decides how long the frame of the next round lasts, at the program's turn that ends a round. */
 void x1_xglStepRound(void);
-/* What the render thread measured the last frame to last, in millionths of a logic frame: for a
- * rate that nothing fixes, and for a frame of a fixed rate that was late. 0 for a frame of a
- * fixed rate that ended on time, which takes its exact share. */
+/* What the render thread measured the last frame to last, in millionths of a logic frame, for a
+ * rate that nothing fixes. */
 void x1_xglStepElapsed(unsigned int millionths);
+/* The time that a late frame of a fixed rate lasted beyond its share, in millionths of a logic
+ * frame: added onto the next frames so the game keeps pace with the clock and with the sound. */
+void x1_xglStepLate(unsigned int millionths);
 /* The length of the frame that the render thread hands over in this round. */
 ZstepSpan x1_xglStepHandedSpan(void);
 /* 1 when the frame of this round holds the start of a logic frame: the service threads do their

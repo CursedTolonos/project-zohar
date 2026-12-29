@@ -98,9 +98,17 @@ void x1_xglYield(void) {
 static ZstepSpan sSpan = {1, 1, 1}, sHandedSpan = {1, 1, 1};
 static uint64_t sDrawLogic = 0;
 static unsigned int sElapsedMillionths = 0;
+/* The time that late frames of a fixed rate lasted beyond their share, in millionths of a logic
+ * frame, which the next frames take on top of theirs (x1_xglStepLate). */
+static unsigned int sLateMillionths = 0;
 
 void x1_xglStepElapsed(unsigned int millionths) {
     sElapsedMillionths = millionths;
+}
+
+void x1_xglStepLate(unsigned int millionths) {
+    /* More than a logic frame behind, the game slows down rather than catch up all at once. */
+    sLateMillionths = sLateMillionths + millionths > 1000000u ? 1000000u : sLateMillionths + millionths;
 }
 
 ZstepSpan x1_xglStepHandedSpan(void) {
@@ -117,11 +125,20 @@ void x1_xglStepRound(void) {
         sPieces[0].dt = 1.0f;
         sPieces[0].tick = 1;
         sPieceCount = 1;
-    } else if (zstep_measured() || elapsed_millionths != 0) {
-        /* A rate that nothing fixes, or a frame of a fixed rate that was late: the frame lasts
-         * what the one before it took. */
+        sElapsedMillionths = 0;
+        sLateMillionths = 0;
+    } else if (zstep_measured()) {
+        /* A rate that nothing fixes: the frame lasts what the one before it took. */
         sPieceCount = zstep_frame_begin_measured(elapsed_millionths, sPieces);
         sElapsedMillionths = 0;
+    } else if (sLateMillionths != 0) {
+        /* Frames of a fixed rate that came late: the next frames take the time they lost on top of
+         * their share, so that the game keeps pace with the clock and with the sound. */
+        const unsigned int share = zstep_frame_millionths();
+        const unsigned int length = share + sLateMillionths > 1000000u ? 1000000u : share + sLateMillionths;
+
+        sLateMillionths -= length - share;
+        sPieceCount = zstep_frame_begin_measured(length, sPieces);
     } else {
         sPieceCount = zstep_frame_begin(sPieces);
     }

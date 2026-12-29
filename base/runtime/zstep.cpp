@@ -16,6 +16,8 @@ struct Step {
     /* The phase in units of 1/den of a logic frame, 0 on a boundary. A rendered frame adds num. */
     uint32_t num = 1, den = 1;
     uint32_t phase = 0;
+    /* Fractional millionth remainder (0 .. den-1) carried across fixed-rate steps while measured. */
+    uint32_t phase_rem = 0;
     bool unfixed = false;  /* zstep_set_measured */
     bool measured = false; /* the phase is in millionths (zstep_frame_begin_measured) */
     ZstepSpan span = {1, 1, 1};
@@ -59,6 +61,7 @@ void zstep_set_rates(uint32_t logic_millihertz, uint32_t picture_millihertz) {
     s.picture = picture_millihertz;
     set_ratio(s);
     s.phase = 0;
+    s.phase_rem = 0;
     s.measured = false;
     s.frames = s.ticks = 0;
 }
@@ -69,6 +72,7 @@ void zstep_change_rates(uint32_t logic_millihertz, uint32_t picture_millihertz) 
     s.picture = picture_millihertz;
     set_ratio(s);
     s.phase = 0;
+    s.phase_rem = 0;
     s.measured = false;
 }
 
@@ -86,6 +90,7 @@ void zstep_set_logic_length(uint32_t num, uint32_t den) {
     s.length_den = den;
     set_ratio(s);
     s.phase = 0;
+    s.phase_rem = 0;
     s.measured = false;
 }
 
@@ -115,8 +120,8 @@ int zstep_next_ticks(void) {
     if (s.unfixed)
         return 1;
     if (s.measured) {
-        return s.phase == 0 ||
-               static_cast<uint64_t>(s.phase) + static_cast<uint64_t>(kMeasuredUnits) * s.num / s.den > kMeasuredUnits;
+        const uint64_t step = (static_cast<uint64_t>(kMeasuredUnits) * s.num + s.phase_rem) / s.den;
+        return s.phase == 0 || static_cast<uint64_t>(s.phase) + step > kMeasuredUnits;
     }
     return s.phase == 0 || static_cast<uint64_t>(s.phase) + s.num > s.den;
 }
@@ -160,18 +165,22 @@ int begin(Step &s, uint32_t num, uint32_t den_units, ZstepPiece pieces[2]) {
 int zstep_frame_begin(ZstepPiece pieces[2]) {
     Step &s = g_step;
     if (s.measured) {
-        /* The phase was kept in millionths: bring it back to this rate's units without collapsing
-         * a non-zero phase back onto a logic frame boundary. */
-        if (s.phase > 0) {
-            if (s.den <= 1) {
-                s.phase = 0;
-            } else {
-                const uint64_t scaled =
-                    (static_cast<uint64_t>(s.phase) * s.den + kMeasuredUnits / 2) / kMeasuredUnits;
-                s.phase = static_cast<uint32_t>(std::clamp<uint64_t>(scaled, 1, s.den - 1));
-            }
+        /* Stay in millionths with exact remainder carry rather than rounding the phase back to
+         * 1/den units: quantizing a non-zero phase on every late-to-normal transition (such as a
+         * 120 FPS fixed rate beating against a 144 Hz VSync display) adds or drops milliseconds on
+         * every beat cycle and drifts video permanently away from audio. Return to exact 1/den
+         * stepping once the phase lands cleanly on a logic frame boundary. */
+        if (s.phase == 0 && s.phase_rem == 0) {
+            s.measured = false;
+        } else {
+            const uint64_t step_total = static_cast<uint64_t>(kMeasuredUnits) * s.num + s.phase_rem;
+            const uint32_t step = static_cast<uint32_t>(std::clamp<uint64_t>(step_total / s.den, 1, kMeasuredUnits));
+            s.phase_rem = static_cast<uint32_t>(step_total % s.den);
+            const int count = begin(s, step, kMeasuredUnits, pieces);
+            if (s.phase == 0 && s.phase_rem == 0)
+                s.measured = false;
+            return count;
         }
-        s.measured = false;
     }
     return begin(s, s.num, s.den, pieces);
 }
@@ -180,9 +189,11 @@ int zstep_frame_begin_measured(uint32_t millionths, ZstepPiece pieces[2]) {
     Step &s = g_step;
     if (!s.measured) {
         if (s.phase > 0) {
-            const uint64_t scaled =
-                (static_cast<uint64_t>(s.phase) * kMeasuredUnits + s.den / 2) / s.den;
-            s.phase = static_cast<uint32_t>(std::clamp<uint64_t>(scaled, 1, kMeasuredUnits - 1));
+            const uint64_t total = static_cast<uint64_t>(s.phase) * kMeasuredUnits;
+            s.phase = static_cast<uint32_t>(total / s.den);
+            s.phase_rem = static_cast<uint32_t>(total % s.den);
+        } else {
+            s.phase_rem = 0;
         }
         s.measured = true;
     }
@@ -198,6 +209,7 @@ void zstep_frame_whole(void) {
     s.frames++;
     s.ticks++;
     s.phase = 0;
+    s.phase_rem = 0;
     s.measured = false;
     s.span = {1, 1, 1};
 }

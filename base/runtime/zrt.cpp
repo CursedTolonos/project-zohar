@@ -301,6 +301,7 @@ struct Clock {
     std::mutex mutex;
     ZrtClockMode mode = ZRT_CLOCK_TIMER;
     uint64_t field_ns = 1001000000000ull / 60000ull;
+    uint64_t console_field_ns = 1001000000000ull / 60000ull;
     bool started = false;
     uint64_t frame_start = 0; /* in the mode's own time base */
     uint64_t last_end_ns = 0; /* wall time when the last wait returned */
@@ -343,13 +344,26 @@ struct Counters {
 
 void zrt_clock_set_field_period_ns(uint64_t period_ns) {
     std::lock_guard<std::mutex> lock(g_clock.mutex);
-    if (period_ns > 0)
+    if (period_ns > 0) {
         g_clock.field_ns = period_ns;
+        g_clock.console_field_ns = period_ns;
+    }
 }
 
 uint64_t zrt_clock_field_period_ns(void) {
     std::lock_guard<std::mutex> lock(g_clock.mutex);
     return g_clock.field_ns;
+}
+
+void zrt_clock_set_console_field_period_ns(uint64_t period_ns) {
+    std::lock_guard<std::mutex> lock(g_clock.mutex);
+    if (period_ns > 0)
+        g_clock.console_field_ns = period_ns;
+}
+
+uint64_t zrt_clock_console_field_period_ns(void) {
+    std::lock_guard<std::mutex> lock(g_clock.mutex);
+    return g_clock.console_field_ns;
 }
 
 void zrt_clock_set_mode(ZrtClockMode mode) {
@@ -562,7 +576,7 @@ void clock_wait_fields(int fields_per_frame, int *late, bool count, uint32_t num
     const uint64_t wall_start = count ? zp_time_ns() : 0;
 
     ZrtClockMode mode;
-    uint64_t field_ns, frame_start;
+    uint64_t field_ns, console_field_ns, frame_start;
     bool started;
     uint64_t (*audio_ns)(void *);
     void *audio_user;
@@ -571,6 +585,7 @@ void clock_wait_fields(int fields_per_frame, int *late, bool count, uint32_t num
         std::lock_guard<std::mutex> lock(g_clock.mutex);
         mode = g_clock.mode;
         field_ns = g_clock.field_ns;
+        console_field_ns = g_clock.console_field_ns;
         speed = g_clock.speed.load();
         frame_start = g_clock.frame_start;
         started = g_clock.started;
@@ -580,12 +595,14 @@ void clock_wait_fields(int fields_per_frame, int *late, bool count, uint32_t num
     const uint64_t raw_field_ns = field_ns;
     /* The display mode waits on the timer like the timer mode: no presenter reports to the clock. */
     const bool audio = mode == ZRT_CLOCK_AUDIO && audio_ns != nullptr;
-    /* A changed game speed makes the timer's fields shorter or longer. The audio and step modes
-     * keep their own pace. */
+    /* A changed game speed makes the timer's fields shorter or longer. In audio mode the time base
+     * is source audio nanoseconds (already scaled by za_dev_rate() when field_rate=60), so each
+     * field always spans console_field_ns of source audio without double-applying the 60 Hz ratio. */
     const uint64_t paced_field_ns =
-        mode != ZRT_CLOCK_STEP && !audio && speed != ZRT_SPEED_NORMAL
-            ? std::max<uint64_t>(1, raw_field_ns * ZRT_SPEED_NORMAL / static_cast<uint64_t>(speed))
-            : raw_field_ns;
+        audio ? console_field_ns
+              : (mode != ZRT_CLOCK_STEP && speed != ZRT_SPEED_NORMAL
+                     ? std::max<uint64_t>(1, raw_field_ns * ZRT_SPEED_NORMAL / static_cast<uint64_t>(speed))
+                     : raw_field_ns);
 
     if (count) {
         std::lock_guard<std::mutex> lock(g_work.mutex);
@@ -762,7 +779,7 @@ uint32_t zrt_clock_mark_span(int fields_per_frame, bool tick) {
     const uint64_t wall_now = zp_time_ns();
 
     ZrtClockMode mode;
-    uint64_t field_ns, frame_start;
+    uint64_t field_ns, console_field_ns, frame_start;
     bool started;
     uint64_t (*audio_ns)(void *);
     void *audio_user;
@@ -771,6 +788,7 @@ uint32_t zrt_clock_mark_span(int fields_per_frame, bool tick) {
         std::lock_guard<std::mutex> lock(g_clock.mutex);
         mode = g_clock.mode;
         field_ns = g_clock.field_ns;
+        console_field_ns = g_clock.console_field_ns;
         speed = g_clock.speed.load();
         frame_start = g_clock.frame_start;
         started = g_clock.started;
@@ -779,7 +797,9 @@ uint32_t zrt_clock_mark_span(int fields_per_frame, bool tick) {
     }
     const uint64_t raw_field_ns = field_ns;
     const bool audio = mode == ZRT_CLOCK_AUDIO && audio_ns != nullptr;
-    if (mode != ZRT_CLOCK_STEP && !audio && speed != ZRT_SPEED_NORMAL)
+    if (audio)
+        field_ns = console_field_ns;
+    else if (mode != ZRT_CLOCK_STEP && speed != ZRT_SPEED_NORMAL)
         field_ns = std::max<uint64_t>(1, raw_field_ns * ZRT_SPEED_NORMAL / static_cast<uint64_t>(speed));
     const uint64_t frame_ns = static_cast<uint64_t>(fields_per_frame) * field_ns;
 

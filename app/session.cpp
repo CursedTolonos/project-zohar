@@ -1807,7 +1807,9 @@ int app_run_session(const AppArgs &args) {
         zlog_write(s.log, ZLOG_INFO, "playing the input recording '%s', %llu frames", args.replay.c_str(),
                    static_cast<unsigned long long>(recorded.frames));
     }
-    zrt_clock_set_field_period_ns(1000000000000ull / static_cast<uint64_t>(game->discs[0].field_rate_millihertz));
+    const uint64_t init_field_ns = 1000000000000ull / static_cast<uint64_t>(game->discs[0].field_rate_millihertz);
+    zrt_clock_set_field_period_ns(init_field_ns);
+    zrt_clock_set_console_field_period_ns(init_field_ns);
     if (args.step) {
         /* Nothing in the run may depend on the wall clock: the frames step, the sound is mixed
          * as they go by, and the date moves with them (step_date). */

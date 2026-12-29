@@ -55,6 +55,10 @@ typedef enum ZrtClockMode {
 /* The field period in nanoseconds. The default is 1001/60000 s (59.94 fields per second). */
 void zrt_clock_set_field_period_ns(uint64_t period_ns);
 uint64_t zrt_clock_field_period_ns(void);
+/* The console's native field period in nanoseconds, used in ZRT_CLOCK_AUDIO mode where the
+ * audio device already applies any field-rate ratio (e.g. 60 Hz over 59.94 Hz) to its stream. */
+void zrt_clock_set_console_field_period_ns(uint64_t period_ns);
+uint64_t zrt_clock_console_field_period_ns(void);
 void zrt_clock_set_mode(ZrtClockMode mode);
 ZrtClockMode zrt_clock_mode(void);
 /* The time source of the audio mode: nanoseconds of sound played since the stream started. */

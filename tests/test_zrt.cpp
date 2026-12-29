@@ -231,6 +231,39 @@ int main() {
         zrt_clock_set_audio_source(nullptr, nullptr);
     }
 
+    /* In audio mode, video.field_rate=60 shortens field_period_ns (16.667 ms) while za_dev_set_rate(1.001)
+     * already speeds up source audio consumption; ZRT_CLOCK_AUDIO must pace deadlines using
+     * console_field_period_ns (16.683 ms) so video does not outrun audio by 0.1%. */
+    {
+        uint64_t fake_audio_ns = 0;
+        auto fake_src = [](void *u) -> uint64_t { return *static_cast<uint64_t *>(u); };
+        const uint64_t saved_field = zrt_clock_field_period_ns();
+        const uint64_t saved_console = zrt_clock_console_field_period_ns();
+        zrt_clock_set_field_period_ns(16666667ull);
+        zrt_clock_set_console_field_period_ns(16683333ull);
+        zrt_clock_set_audio_source(fake_src, &fake_audio_ns);
+        zrt_clock_set_mode(ZRT_CLOCK_AUDIO);
+
+        zrt_clock_wait_frame(1, &late);
+        ZTEST_CHECK_EQ(late, 0);
+        /* Exactly 1 console field (16,683,333 ns) of audio is on time, NOT 1 field late as it
+         * would be if field_period_ns (16,666,667 ns) were mistakenly used in audio mode. */
+        fake_audio_ns = 16683333ull;
+        zrt_clock_wait_frame(1, &late);
+        ZTEST_CHECK_EQ(late, 0);
+        /* Over 1000 fields (16.683333 s of audio), video remains locked at 0 late fields. */
+        for (int i = 2; i <= 1000; i++) {
+            fake_audio_ns = static_cast<uint64_t>(i) * 16683333ull;
+            zrt_clock_wait_frame(1, &late);
+            ZTEST_CHECK_EQ(late, 0);
+        }
+
+        zrt_clock_set_mode(ZRT_CLOCK_TIMER);
+        zrt_clock_set_audio_source(nullptr, nullptr);
+        zrt_clock_set_field_period_ns(saved_field);
+        zrt_clock_set_console_field_period_ns(saved_console);
+    }
+
     /* Audio clock waits sleep in the kernel instead of busy-spinning 100% CPU. */
     {
         struct FakeAudio {

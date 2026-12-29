@@ -1,10 +1,12 @@
 #include "common.h"
+#include "engine/zgs_sound_clock.h"
 #include "engine/zgs_vec.h"
 #include "main/gr_screen.h"
 #include "shared.h"
 #include "quadword.h"
 #include "main/cfePlugIn.h"
 #include "x2_freecam.h"
+#include "x2_sound.h"
 #include "ov01/sb_vm.h"
 #include "ov01/sb_natives.h"
 #include "main/xgl_thread.h"
@@ -1060,9 +1062,34 @@ int x2_cfeCmdSetEndFrame(SbThread *handle) {
     return 1;
 }
 
+static const int cfeSoundClockOwner = 0;
+static int cfeSoundClockSlot = -1;
+
+/* PORT: lock the frame clock to the audio stream while a CFE cutscene plays its continuous ADX
+ * dialogue/SFX track, just as movie_player.c does for pre-rendered movies. On PC the monotonic
+ * timer and the audio DAC do not share a clock, and >33 ms GPU/load hitches in timer mode drop
+ * overrun debt while the ADX stream keeps advancing. */
+static void cfeSoundClockFollow(int slot) {
+    if (slot < 0 || slot >= 2) {
+        return;
+    }
+    cfeSoundClockSlot = slot;
+    zgs_sound_clock_follow(&cfeSoundClockOwner, 1, x2_snd_bank);
+}
+
+static void cfeSoundClockHold(void) {
+    zgs_sound_clock_follow(&cfeSoundClockOwner, 0, x2_snd_bank);
+}
+
+static void cfeSoundClockStop(void) {
+    zgs_sound_clock_follow(&cfeSoundClockOwner, 0, x2_snd_bank);
+    cfeSoundClockSlot = -1;
+}
+
 void x2_cfeSoundSlotStartWait(const char *file, int id) {
     int status;
 
+    cfeSoundClockStop();
     x2_soundSlotSetPause(id, 1);
     x2_soundSlotSetVolume(id, -1, 0);
     x2_adxSetSlotFile(id, file);
@@ -1709,6 +1736,7 @@ int x2_cfeCmdStepFrame(SbThread *handle) {
         if (x2_cfeMessages[i].firstFrame <= time && time < x2_cfeMessages[i].endFrame && x2_cfeMessages[i].firstFrame == time &&
             strcmp(x2_cfeMessages[i].name, x2_cfeEmptyName) != 0 && x2_cfePaused == 0) {
             x2_soundSlotSetPause(x2_cfeMessages[i].soundSlot, 0);
+            cfeSoundClockFollow(x2_cfeMessages[i].soundSlot);
         }
     }
     for (i = 0; i < x2_cfeMessageCount; i++) {
@@ -1727,6 +1755,7 @@ int x2_cfeCmdStepFrame(SbThread *handle) {
         }
     }
     if (x2_cfePaused != 0) {
+        cfeSoundClockHold();
         x2_xglClockAccumulate();
         x2_recordUpdatesHold();
         x2_XenoActorSetHoldFlag();
@@ -1739,6 +1768,7 @@ int x2_cfeCmdStepFrame(SbThread *handle) {
             x2_XenoActorClearHoldFlag();
             cfeStepFrameLogic = ~(uint64_t)0;
             time += CFE_SKIP_FRAMES;
+            cfeSoundClockStop();
             x2_soundSlotStop(0);
             x2_soundSlotStop(1);
             x2_soundSlotSetPause(0, 0);
@@ -1756,11 +1786,25 @@ int x2_cfeCmdStepFrame(SbThread *handle) {
             x2_soundSlotSetPause(1, 0);
             x2_seSetMuted(1, 0);
             x2_XenoActorClearHoldFlag();
+            if (cfeSoundClockSlot >= 0) {
+                const int slotStatus = x2_soundSlotStatus(cfeSoundClockSlot);
+                if (slotStatus == X2_SND_STREAM_PLAYING || slotStatus == X2_SND_STREAM_DECEND) {
+                    cfeSoundClockFollow(cfeSoundClockSlot);
+                } else {
+                    cfeSoundClockStop();
+                }
+            }
+        } else if (cfeSoundClockSlot >= 0) {
+            const int slotStatus = x2_soundSlotStatus(cfeSoundClockSlot);
+            if (slotStatus != X2_SND_STREAM_PLAYING && slotStatus != X2_SND_STREAM_DECEND) {
+                cfeSoundClockStop();
+            }
         }
         time++;
     }
     if (x2_PadData[0].pressed & PAD_START) {
         if ((x2_PadData[0].held & PAD_SOFT_RESET_HELD) == PAD_SOFT_RESET_HELD) {
+            cfeSoundClockStop();
             x2_gameWork.control |= CONTROL_SOFT_RESET;
         }
     }
@@ -1837,6 +1881,7 @@ int x2_cfeCmdDestroy(SbThread *handle) {
     int i;
     int current;
 
+    cfeSoundClockStop();
     x2_soundSlotStop(0);
     x2_soundSlotStop(1);
     x2_sefKillEffect(-1);

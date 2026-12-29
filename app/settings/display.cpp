@@ -458,6 +458,7 @@ void apply_rate(void *user) {
         display_field_period(d->field_rate_millihertz, rate, &num, &den);
         display_field_period(d->field_rate_millihertz, DISPLAY_RATE_CONSOLE, &console_num, &console_den);
         zrt_clock_set_field_period_ns((num + den / 2) / den);
+        zrt_clock_set_console_field_period_ns((console_num + console_den / 2) / console_den);
         double ratio = (static_cast<double>(console_num) / static_cast<double>(console_den)) /
                        (static_cast<double>(num) / static_cast<double>(den));
         za_dev_set_rate(ratio);

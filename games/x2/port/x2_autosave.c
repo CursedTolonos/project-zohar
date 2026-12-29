@@ -12,6 +12,8 @@
 #include "main/gr_screen.h"
 #include "main/xgl_mc_request.h"
 #include "main/xgl_render.h"
+#include "main/xgl_studio.h"
+#include "engine/zgs_sound_clock.h"
 
 #include "zohar/zlog.h"
 #include "zohar/zsv.h"
@@ -31,7 +33,8 @@ const char *x2_autosave_wait_reason(void) {
     if (reason != 0)
         return reason;
     /* The conditions under which the field loop would open its menu or a save point's screen. */
-    if ((x2_gameWork.control & CONTROL_NO_MENU) != 0 || x2_uwamonoSquareWaitCount > 0 || x2_uwamonoLadderState.state != 0)
+    if ((x2_gameWork.control & CONTROL_NO_MENU) != 0 || x2_uwamonoSquareWaitCount > 0 || x2_uwamonoLadderState.state != 0 ||
+        zgs_sound_clock_following() || x2_StudioEntrySkip != 0)
         return "x2.debug.wait.script";
     if (x2_gameWork.fadeTimer != 0 || x2_sRender.fade_update_callback != 0)
         return "x2.debug.wait.loading";

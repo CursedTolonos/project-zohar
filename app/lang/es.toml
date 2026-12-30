@@ -721,6 +721,8 @@
 # Comodidades opcionales en el campo (app/field_options.cpp, zgs_quick_heal.c).
 "settings.field.fast_text.label" = "Completar texto al pulsar"
 "settings.field.fast_text" = "Al pulsar Confirmar mientras se escribe un diálogo o tutorial, muestra al instante el resto de la página actual en vez de esperar, sin pasar a la siguiente página con la misma pulsación."
+"settings.field.auto_set.label" = "Asignar lo aprendido"
+"settings.field.auto_set" = "Una habilidad que aprende un personaje se asigna sola cuando cabe en un hueco libre, para poder usarla sin pasar por su menú. Lo ya asignado nunca se sustituye: si no hay sitio, la nueva habilidad espera en su menú como siempre.\nEpisodio I: habilidades, éteres y ataques técnicos. Episodio II: habilidades. El Episodio III no lo necesita: todo lo aprendido funciona al momento."
 "settings.field.quick_heal.label" = "Curación rápida en el campo"
 "settings.field.quick_heal" = "Al pulsar R3 (F en el teclado por defecto, reasignable en Controles) mientras controlas al grupo en el campo, cura la vida de todos los personajes del grupo al máximo.\nUsa objetos medicinales disponibles en el campo y habilidades de curación del equipo según la prioridad elegida debajo."
 "settings.field.quick_heal_priority.label" = "Prioridad de curación rápida"

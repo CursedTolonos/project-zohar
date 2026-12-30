@@ -1,4 +1,5 @@
 #include "common.h"
+#include "x1_auto_set.h"
 #include "main/step_loop.h"
 #include "main/menu_pages_draw.h"
 #include "shared.h"
@@ -1477,6 +1478,7 @@ void x1_MenuSkill(void) {
                 int cost = x1_SkillGetPtGet(accessory);
 
                 X1_OVERLAY_CALL(1, x1_dataSkillLearnSet)(x1_MenuWork.characterNo, data->prerequisite);
+                x1_auto_set_skill(x1_MenuWork.characterNo, data->prerequisite); /* PORT: field.auto_set */
                 x1_SkillCharPointPlus(x1_MenuWork.characterNo, cost);
                 x1_xglSoundEffectNormalID(SE_LEARN, 0);
             }

@@ -482,6 +482,10 @@ typedef struct ZGameRunArgs {
      * page (the setting field.fast_text). Called with service_user, from the game's threads. Null
      * defaults to false. */
     bool (*fast_text_on)(void *user);
+    /* Whether an ability a character learns in play, which the player would then have to set in a
+     * menu before using it, is set in a free slot by itself (the setting field.auto_set). Called with
+     * service_user, from the game's threads. Null defaults to false. */
+    bool (*auto_set_on)(void *user);
     /* Whether an active mod disabled the games' built-in font shadow and outline passes
      * (mod.toml: font_shadow = false). False keeps the original shadow and outline passes. */
     bool disable_font_shadow;
@@ -599,6 +603,9 @@ typedef struct ZGameModule {
      * pre-rendered movie): video.cutscene_aspect applies while it is. Main thread. Null for a
      * game without in-engine cutscenes. */
     bool (*in_cutscene_view)(void);
+    /* True for a game in which some learned abilities do nothing until they are set in a menu. While a
+     * game without them runs, the settings lists leave out field.auto_set. */
+    bool abilities_to_set;
 } ZGameModule;
 
 ZOHAR_EXTERN_C_END

@@ -179,16 +179,18 @@ int main(int argc, char **argv) {
     ZTEST_CHECK(zsettings_enabled(r, autosave_options.minutes));
     ZTEST_CHECK(!zcfg_get_bool(field_options.quick_heal)); /* off by default, as the original */
     ZTEST_CHECK(!zcfg_get_bool(field_options.fast_text));  /* off by default, as the original */
+    ZTEST_CHECK(!zcfg_get_bool(field_options.auto_set));   /* off by default, as the original */
     ZTEST_CHECK(zcfg_get_bool(field_options.quick_heal_notice));
     ZTEST_CHECK(zcfg_get_bool(field_options.quick_heal_confirm));
     ZTEST_CHECK_STR(zcfg_enum_name(field_options.quick_heal_priority, zcfg_get_int(field_options.quick_heal_priority)),
                     "items");
     for (ZcfgOption *o : {field_options.fast_text, field_options.quick_heal, field_options.quick_heal_priority,
-                          field_options.quick_heal_notice, field_options.quick_heal_confirm}) {
+                          field_options.quick_heal_notice, field_options.quick_heal_confirm, field_options.auto_set}) {
         ZTEST_CHECK(zsettings_listed(o));
         ZTEST_CHECK_STR(place(o).c_str(), "game/field");
     }
     ZTEST_CHECK(!zsettings_dependent(field_options.fast_text) && zsettings_enabled(r, field_options.fast_text));
+    ZTEST_CHECK(!zsettings_dependent(field_options.auto_set) && zsettings_enabled(r, field_options.auto_set));
     for (ZcfgOption *o :
          {field_options.quick_heal_priority, field_options.quick_heal_notice, field_options.quick_heal_confirm}) {
         ZTEST_CHECK(zsettings_dependent(o) && !zsettings_enabled(r, o));
@@ -241,6 +243,16 @@ int main(int argc, char **argv) {
         ZTEST_CHECK(!has_row(rows, n, field_options.quick_heal_priority));
         ZTEST_CHECK(!has_row(rows, n, field_options.quick_heal_notice));
         ZTEST_CHECK(!has_row(rows, n, field_options.quick_heal_confirm));
+        ZTEST_CHECK(has_row(rows, n, field_options.auto_set));
+        /* A game without abilities to set leaves the option out. */
+        zsettings_set_abilities_to_set(false);
+        n = zsettings_page_rows(r, gameplay_tab, rows, 64);
+        ZTEST_CHECK(!zsettings_listed(field_options.auto_set));
+        ZTEST_CHECK(!has_row(rows, n, field_options.auto_set));
+        ZTEST_CHECK(has_row(rows, n, field_options.fast_text));
+        zsettings_set_abilities_to_set(true);
+        n = zsettings_page_rows(r, gameplay_tab, rows, 64);
+        ZTEST_CHECK(has_row(rows, n, field_options.auto_set));
     }
     zcfg_set_bool(autosave_options.enabled, false);
     ZTEST_CHECK(!zsettings_enabled(r, autosave_options.minutes) && !zsettings_enabled(r, autosave_options.notice));

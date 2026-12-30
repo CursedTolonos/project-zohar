@@ -86,6 +86,7 @@ const Place kPlaces[] = {
     {"field.quick_heal_confirm", "game", "field"},
     {"field.quick_heal_notice", "game", "field"},
     {"field.fast_text", "game", "field"},
+    {"field.auto_set", "game", "field"},
     {"ui.language", "ui", ""},
     {"ui.font_size", "ui", ""},
     {"files.dump_textures", "mods", "tools"},
@@ -184,6 +185,8 @@ const AdditionOption kAdditionOptions[] = {
 
 /* The running game's picture additions, all of them while no game runs. */
 std::atomic<unsigned> g_picture_additions{~0u};
+/* The running game's abilities_to_set, true while no game runs. */
+std::atomic<bool> g_abilities_to_set{true};
 
 const EnableRule *rule_of(const ZcfgOption *o) {
     for (const EnableRule &rule : kEnableRules) {
@@ -276,6 +279,8 @@ bool zsettings_listed(const ZcfgOption *o) {
         if (!std::strcmp(key, zcfg_key(o)))
             return false;
     }
+    if (!std::strcmp("field.auto_set", zcfg_key(o)))
+        return g_abilities_to_set.load(std::memory_order_relaxed);
     for (const AdditionOption &option : kAdditionOptions) {
         if (!std::strcmp(option.key, zcfg_key(o)))
             return (g_picture_additions.load(std::memory_order_relaxed) & option.addition) != 0;
@@ -285,6 +290,10 @@ bool zsettings_listed(const ZcfgOption *o) {
 
 void zsettings_set_picture_additions(unsigned additions) {
     g_picture_additions.store(additions, std::memory_order_relaxed);
+}
+
+void zsettings_set_abilities_to_set(bool has) {
+    g_abilities_to_set.store(has, std::memory_order_relaxed);
 }
 
 bool zsettings_dependent(const ZcfgOption *o) {

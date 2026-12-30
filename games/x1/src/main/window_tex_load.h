@@ -198,6 +198,7 @@ extern void x1_TanakaTest(void);
 extern void x1_xglRenderClearDepth(void);
 extern void x1_nmlModelInit(void);
 extern void x1_dataSpecLearnSet(int category, int item);
+extern short x1_dataSpecLearnGet(int cid, int specialId);
 /* OV01's dataUnitInitGet, dataGainGet and dataEnemyNameGet. They return the overlay's own
  * records, which the menus read through the views above. */
 extern struct UnitInitData *x1_dataUnitInitGet(int unit_id);

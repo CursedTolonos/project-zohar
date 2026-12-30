@@ -253,4 +253,5 @@ const ZGameModule x1_game_module = {
     ZGAME_PICTURE_REFLECTIONS,
     &x1_achievements,
     x1_debug_in_cutscene_view,
+    true, /* abilities_to_set */
 };

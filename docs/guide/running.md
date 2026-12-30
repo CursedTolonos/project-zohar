@@ -277,6 +277,7 @@ The input settings are described in [Input and remapping](#input-and-remapping).
 | `field.quick_heal` | `false` | Pressing R3 (`F` on keyboard by default) in the field heals every party member to maximum HP using medicinal items and healing skills |
 | `field.quick_heal_priority` | `items` | Which resource quick heal tries first: `items` (medicinal items first, then healing skills) or `skills` (healing skills first, then medicinal items). Shown while `field.quick_heal` is on |
 | `field.quick_heal_notice` | `true` | A short top-right overlay note after quick heal runs (sound effects always play). Shown while `field.quick_heal` is on |
+| `field.auto_set` | `false` | An ability that a character learns is set by itself when it fits in a free slot. See [Setting learned abilities](#setting-learned-abilities) |
 | `files.mods.x1`, `files.mods.x2` | empty | The ids of the game's active mods, separated by `,`, the first lowest. Read at start |
 | `files.dump_textures` | empty | A folder that receives every picture the game draws from its textures, as `textures/<file's path>/NN.png` with an `index.txt` in each folder. Empty for none. Read at start |
 | `debug.tester_tools` | `false` | Shows the debug panels and actions that change the game, and the problem mark in the corner of the window |
@@ -487,6 +488,14 @@ The Field section of the Gameplay settings has `field.quick_heal` (off by defaul
 - With `field.quick_heal_priority=items` (default), it uses field-usable medicinal HP items first (preferring pure HP items before HP+EP items and avoiding unnecessary overheal), then falls back to field-usable healing skills of any party member who has one available and enough EP.
 - With `field.quick_heal_priority=skills`, it uses field-usable healing skills with available EP first (optimizing HP restored per EP), then falls back to field-usable medicinal HP items if any party member is still below maximum HP.
 - In Episode I, if `game.x1.debug.menus` is also on, R3 keeps opening the developers' script debug menu. In Episode II and Episode III, E.S. field segments heal the E.S. party using E.S. healing items (and E.S. field healing ethers where the game allows them).
+
+## Setting learned abilities
+
+In Episodes I and II some abilities do nothing after a character learns them until the player sets them in a menu. With `field.auto_set` on (off by default, in the Field section of the Gameplay settings), the game sets such an ability in a free slot at the moment it is learned. It follows the rules of the menu and never replaces or moves what is already set. When there is no room, the ability waits in its menu as without the option. Only the ability being learned is set: turning the option on does not set older ones, and one that the player takes out stays out.
+
+- **Episode I.** Skills when they are extracted, in the three skill slots. Ethers when they are evolved, transferred (for the character who receives them) or given by the story, while the total weight stays within 12. Tech attacks when they are learned at a new level, from the story or from a mail, in an empty slot of the right range. The normal tech slots are nearly all filled from the start, so most new tech attacks still have to be set by hand, and raising the speed of a tech attack does not set it.
+- **Episode II.** Skills of the skill tree that go in the equip list, in its three places, or four once the character has the skill that adds one. The other skills and the ethers of the tree work as soon as they are learned.
+- **Episode III.** Every learned ability works at once, so the option is left out of the settings while this episode runs.
 
 The interface language does not apply inside the games: their screens, the autosave entry included, are in English.
 

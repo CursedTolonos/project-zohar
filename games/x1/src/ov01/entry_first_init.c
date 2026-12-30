@@ -104,6 +104,7 @@ extern void x1_ACT_update(void);
 extern void x1_xglFontDebugPrintf(int x, int y, const char *format, ...);
 extern void x1_ACT_pauseUpdate(void);
 extern void x1_nmlModelSendPauseSignal(int flag);
+extern int x1_nmlModelSetGlobalFogReset(void);
 extern int x1_battleDisp(void);
 extern void x1_GameSnapShotCheck(void);
 extern void x1_xglSleep(void);
@@ -237,6 +238,8 @@ void x1_battleProc(void) {
     /* A new battle stage: its models get keys of their own, and the cameras show the battle. */
     x1_key_born(X1_KEY_BATTLE_MAP, 0);
     x1_frame_camera_cut();
+    /* Battles never inherit the field's global fog. */
+    x1_nmlModelSetGlobalFogReset();
     x1_xglClockRead(&clock);
     clock.second = clock.second * 100;
     while (--clock.second != 0xFF) {

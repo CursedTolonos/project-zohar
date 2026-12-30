@@ -2122,6 +2122,11 @@ void x1_Game(void) {
                 x1_StepPhase += x1_Step.dt;
                 continue;
             }
+            /* A non-tick piece ahead of this logic frame (piece 0 of a two-piece frame) ran
+             * GameCfPiece(), whose camera update may have set global fog. Clear it before the
+             * logic frame starts so modes, menus, unfogged cameras, and battles begin with
+             * global fog reset, matching x1_GameDrawSync() at the original rate. */
+            x1_nmlModelSetGlobalFogReset();
             x1_FieldStepTick();
             x1_GameCfPlayerPieceStop();
             x1_StepPhase = 0.0f;

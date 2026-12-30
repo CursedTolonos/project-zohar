@@ -32,6 +32,7 @@
 #include "main/act_1.h"
 #include "main/game.h"
 #include "main/game_loop_state.h"
+#include "main/nml_model_set.h"
 #include "main/party.h"
 #include "main/res_get_path.h"
 #include "main/xgl_cd.h"
@@ -398,6 +399,11 @@ static void force_win(BattleUnit **table) {
     forced = 1;
 }
 
+extern LayoutStore x1_s_inLayout;
+extern void x1_nmlModelSetGlobalFogCol(const Vector4 *color);
+
+static int fog_leaks;
+
 /* Called once per battle frame, after battleDisp (battleProc's GameSnapShotCheck). */
 void __real_x1_GameSnapShotCheck(void);
 void __wrap_x1_GameSnapShotCheck(void) {
@@ -407,6 +413,8 @@ void __wrap_x1_GameSnapShotCheck(void) {
     int i;
 
     __real_x1_GameSnapShotCheck();
+    if (x1_s_inLayout.fields.render_status & NML_RENDER_GLOBAL_FOG)
+        fog_leaks++;
     frames++;
     if (getenv("BATTLE_TRACE") && frames % 100 == 1)
         printf("frame %d: battle reads %d, effect loads %d, file layer busy %d\n", frames, x1_dataCdSync(),
@@ -551,6 +559,15 @@ void x1_ControlEntry(void *argument) {
     x1_GameLoopState.encount.trigger_flags = 0;
     x1_GameLoopState.kind = GAME_MODE_BATTLE;
 
+    /* Simulate ST0210's white field fog still active on entry (issue #162): the battle must
+     * clear global fog rather than leaking the field's fog into the battle stage. */
+    {
+        const Vector4 field_fog_color = {255.0f, 255.0f, 255.0f, 255.0f};
+        x1_nmlModelSetGlobalFogDist(12.0f, 18.0f, 0.0f, 0.5f);
+        x1_nmlModelSetGlobalFogCol(&field_fog_color);
+        CHECK((x1_s_inLayout.fields.render_status & NML_RENDER_GLOBAL_FOG) != 0);
+    }
+
     recording_reads = 1;
     x1_battleProc();
     recording_reads = 0;
@@ -561,6 +578,7 @@ void x1_ControlEntry(void *argument) {
     CHECK(standing_frames >= STANDING_FRAMES);
     CHECK(forced);
     CHECK(frames <= FRAME_LIMIT);
+    CHECK_INT(fog_leaks, 0);
     CHECK_INT(entry_misses, 0);
     CHECK_INT(position_faults, 0);
     CHECK_INT(x1_mapNoGet(), TUTORIAL_STAGE);

@@ -350,6 +350,21 @@ struct View {
     }
 };
 
+/* Strips a runtime button-prompt twin suffix ("#xbox", "#swap", "#xbox-swap") once from the end of
+ * a twin owner name, returning true and writing the base twin name when matched. */
+bool strip_button_twin_suffix(const std::string &name, std::string *base = nullptr) {
+    static const char *const kSuffixes[] = {"#xbox-swap", "#xbox", "#swap"};
+    for (const char *sfx : kSuffixes) {
+        const size_t len = std::strlen(sfx);
+        if (name.size() > len && name.compare(name.size() - len, len, sfx) == 0) {
+            if (base)
+                *base = name.substr(0, name.size() - len);
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The game path a twin's path entry belongs to: the name without "#set", "#<n>" and "@<n>" at its end. */
 std::string twin_owner(std::string name) {
     for (;;) {
@@ -551,6 +566,9 @@ bool split_members(const Context &c, const std::string &path, const std::vector<
 struct Picture {
     std::string name; /* NN.png */
     int width = 0, height = 0;
+    /* Alternate base size for a runtime button-prompt twin (e.g. Episode I's 4-cell font glyph
+     * strip "<font>#xbox/00.png"), zero when the button-prompt twin keeps width x height. */
+    int button_glyph_width = 0, button_glyph_height = 0;
     std::vector<uint8_t> rgba; /* alpha on the original's scale */
     std::string line;          /* its line of index.txt */
 };
@@ -637,6 +655,10 @@ bool twin_pictures(const std::vector<uint8_t> &twin, std::vector<Picture> &pictu
             p.name = name;
             p.width = static_cast<int>(view.sheet_width);
             p.height = static_cast<int>(view.sheet_height);
+            if (s == 0 && view.cell_width > 0 && view.cell_height > 0) {
+                p.button_glyph_width = static_cast<int>(view.cell_width * 4);
+                p.button_glyph_height = static_cast<int>(view.cell_height);
+            }
             const uint8_t *coverage = view.sheet(s);
             const size_t count = static_cast<size_t>(view.sheet_width) * view.sheet_height;
             p.rgba.resize(count * 4);
@@ -1355,13 +1377,19 @@ Item classify(const Context &c, const View &view, const std::string &key) {
     const std::string mark = ZMOD_FORMS_SUFFIX "\\";
     for (size_t at = key.find(mark); at != std::string::npos; at = key.find(mark, at + 1)) {
         const std::string owner = key.substr(0, at);
-        if (!form_owner(c, view, owner))
+        const std::string name = key.substr(at + mark.size());
+        const bool is_pic =
+            name.find('\\') == std::string::npos && (picture_name(name) || companion_picture_base(name));
+        const bool is_index = name == "index.txt";
+        std::string base_owner;
+        const bool button_twin = strip_button_twin_suffix(owner, &base_owner);
+        if (button_twin && !is_pic && !is_index)
+            continue;
+        if (!form_owner(c, view, button_twin ? base_owner : owner))
             continue;
         it.owner = owner;
-        it.name = key.substr(at + mark.size());
-        const bool is_pic =
-            it.name.find('\\') == std::string::npos && (picture_name(it.name) || companion_picture_base(it.name));
-        it.kind = it.name == "index.txt" ? Kind::Index : is_pic ? Kind::Picture : Kind::Form;
+        it.name = name;
+        it.kind = is_index ? Kind::Index : is_pic ? Kind::Picture : Kind::Form;
         return it;
     }
     if (member_of(c, key, it.container, it.member)) {
@@ -1410,17 +1438,23 @@ struct Owners {
         return view_read(view, path, data);
     }
     const Picture *picture(const std::string &owner, const std::string &name, size_t *count) {
-        if (!has_pictures.count(owner)) {
+        std::string lookup_owner = owner;
+        if (!view.twin_names.count(owner)) {
+            std::string base_owner;
+            if (strip_button_twin_suffix(owner, &base_owner))
+                lookup_owner = base_owner;
+        }
+        if (!has_pictures.count(lookup_owner)) {
             std::vector<uint8_t> twin, data;
             uint8_t key[16];
             std::string container;
             int member = 0;
-            const bool by_bytes =
-                !view.twin_names.count(owner) && member_of(c, owner, container, member) && bytes(owner, data);
-            has_pictures[owner] = twin_key(view, owner, by_bytes ? &data : nullptr, key) &&
-                                  twin_bytes(view, key, twin) && twin_pictures(twin, pictures[owner]);
+            const bool by_bytes = !view.twin_names.count(lookup_owner) &&
+                                  member_of(c, lookup_owner, container, member) && bytes(lookup_owner, data);
+            has_pictures[lookup_owner] = twin_key(view, lookup_owner, by_bytes ? &data : nullptr, key) &&
+                                         twin_bytes(view, key, twin) && twin_pictures(twin, pictures[lookup_owner]);
         }
-        const std::vector<Picture> &list = pictures[owner];
+        const std::vector<Picture> &list = pictures[lookup_owner];
         if (count)
             *count = list.size();
         for (const Picture &p : list)
@@ -1538,7 +1572,8 @@ int command_diff(const Context &c) {
             break;
         }
         case Kind::Picture: {
-            if (companion_picture_base(it.name) || ends_with(lower_text(it.name), ".dds")) {
+            if (companion_picture_base(it.name) || ends_with(lower_text(it.name), ".dds") ||
+                strip_button_twin_suffix(it.owner)) {
                 differs = true;
                 break;
             }
@@ -1868,11 +1903,23 @@ int command_check(const Context &c) {
                                   is_dds_ext ? "it is not a DDS picture" : "it is not a PNG picture");
                     check = Z_ERROR_FORMAT;
                 } else {
-                    check = is_companion
-                                ? zr_image_check_companion(data.data(), data.size(), p->width, p->height, &scale, why,
-                                                           sizeof(why))
-                                : zr_image_check_replacement(data.data(), data.size(), p->width, p->height, &scale, why,
-                                                             sizeof(why));
+                    auto check_size = [&](int width, int height, int *out_scale, char *err, size_t err_size) {
+                        return is_companion ? zr_image_check_companion(data.data(), data.size(), width, height,
+                                                                       out_scale, err, err_size)
+                                            : zr_image_check_replacement(data.data(), data.size(), width, height,
+                                                                         out_scale, err, err_size);
+                    };
+                    check = check_size(p->width, p->height, &scale, why, sizeof(why));
+                    if (check != Z_OK && strip_button_twin_suffix(it.owner) && p->button_glyph_width > 0 &&
+                        p->button_glyph_height > 0) {
+                        char alt_why[256] = "";
+                        int alt_scale = 1;
+                        if (check_size(p->button_glyph_width, p->button_glyph_height, &alt_scale, alt_why,
+                                       sizeof(alt_why)) == Z_OK) {
+                            check = Z_OK;
+                            scale = alt_scale;
+                        }
+                    }
                 }
             }
             if (check != Z_OK)

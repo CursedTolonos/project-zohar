@@ -192,10 +192,20 @@ int main(int argc, char **argv) {
             {"textures/data/chara/kosmos.xtx/03.png", "data\\chara\\kosmos.xtx.edit\\03.png", ZMOD_KIND_TEXTURES},
             {"textures/data/chara/kosmos.xtx/03.dds", "data\\chara\\kosmos.xtx.edit\\03.dds", ZMOD_KIND_TEXTURES},
             {"textures/data/chara/kosmos.xtx/03_n.dds", "data\\chara\\kosmos.xtx.edit\\03_n.dds", ZMOD_KIND_TEXTURES},
+            {"textures/data/chara/kosmos.xtx#xbox/03.png", "data\\chara\\kosmos.xtx#xbox.edit\\03.png",
+             ZMOD_KIND_TEXTURES},
+            {"textures/data/chara/kosmos.xtx#swap/03.dds", "data\\chara\\kosmos.xtx#swap.edit\\03.dds",
+             ZMOD_KIND_TEXTURES},
+            {"textures/data/chara/kosmos.xtx#xbox-swap/03_n.dds", "data\\chara\\kosmos.xtx#xbox-swap.edit\\03_n.dds",
+             ZMOD_KIND_TEXTURES},
             {"textures/data/scene/ST0210.a#2/01.png", "data\\scene\\ST0210.a#2.edit\\01.png", ZMOD_KIND_TEXTURES},
+            {"textures/data/scene/ST0210.a#2#xbox/01.png", "data\\scene\\ST0210.a#2#xbox.edit\\01.png",
+             ZMOD_KIND_TEXTURES},
             {"textures/data/chara/kosmos.lex#set/00.png", "data\\chara\\kosmos.lex#set.edit\\00.png",
              ZMOD_KIND_TEXTURES},
             {"textures/data/effect/e01.bin@2048/00.png", "data\\effect\\e01.bin@2048.edit\\00.png", ZMOD_KIND_TEXTURES},
+            {"textures/data/effect/e01.bin@2048#xbox-swap/00.png", "data\\effect\\e01.bin@2048#xbox-swap.edit\\00.png",
+             ZMOD_KIND_TEXTURES},
             {"textures/mdl/chr/pc/C3kosmos01.chr~txy#0/17.png", "mdl\\chr\\pc\\C3kosmos01.chr|txy#0.edit\\17.png",
              ZMOD_KIND_TEXTURES},
             {"textures/font0.us/00.png", "font0.us.edit\\00.png", ZMOD_KIND_TEXTURES},
@@ -388,10 +398,11 @@ int main(int argc, char **argv) {
             "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\nfont_margin = 5\n",      /* out of range */
             "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\nfont_margin = \"2\"\n",  /* not int */
             "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\nfont_margin = 1.5\n",    /* float */
-            "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\ncaption_background = \"yes\"\n", /* not bool/int */
-            "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\ncaption_background = -1\n",    /* negative */
-            "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\ncaption_background = 101\n",   /* out of range */
-            "id = \"a\" name",                                              /* not TOML */
+            "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\ncaption_background = \"yes\"\n", /* not bool/int
+                                                                                                         */
+            "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\ncaption_background = -1\n",      /* negative */
+            "id = \"a\"\nname = \"a\"\nversion = \"1\"\ngame = \"x1\"\ncaption_background = 101\n", /* out of range */
+            "id = \"a\" name",                                                                      /* not TOML */
         };
         for (const char *text : bad) {
             error[0] = 0;
@@ -419,12 +430,14 @@ int main(int argc, char **argv) {
         ZTEST_CHECK(!zmod_list_font_shadow(fs_list));
         ZTEST_CHECK_EQ(zmod_list_font_margin(fs_list), 2);
         ZTEST_CHECK_EQ(zmod_list_caption_background(fs_list), 85);
-        /* A higher mod that leaves font_shadow/font_margin/caption_background unspecified keeps the lower mod's settings. */
+        /* A higher mod that leaves font_shadow/font_margin/caption_background unspecified keeps the lower mod's
+         * settings. */
         ZTEST_CHECK_EQ(zmod_list_add(fs_list, (fs_mods / "neutral").string().c_str(), "x1"), Z_OK);
         ZTEST_CHECK(!zmod_list_font_shadow(fs_list));
         ZTEST_CHECK_EQ(zmod_list_font_margin(fs_list), 2);
         ZTEST_CHECK_EQ(zmod_list_caption_background(fs_list), 85);
-        /* A higher mod that explicitly sets font_shadow = true / font_margin = 0 / caption_background = false overrides them. */
+        /* A higher mod that explicitly sets font_shadow = true / font_margin = 0 / caption_background = false overrides
+         * them. */
         ZTEST_CHECK_EQ(zmod_list_add(fs_list, (fs_mods / "on").string().c_str(), "x1"), Z_OK);
         ZTEST_CHECK(zmod_list_font_shadow(fs_list));
         ZTEST_CHECK_EQ(zmod_list_font_margin(fs_list), 0);
@@ -730,6 +743,31 @@ int main(int argc, char **argv) {
             ZTEST_CHECK(!job.needed);
         }
         zmod_list_destroy(dds_pair);
+
+        /* Button-prompt twins (#xbox, #swap, #xbox-swap): runtime-only images (no generated layer),
+         * separate from the base picture, and conflicting across .png/.dds on the same twin. */
+        write_file(root / "btn-lo" / "mod.toml", manifest("btn-lo", "t1"));
+        write_file(root / "btn-lo" / "textures" / "data" / "pic.xtx" / "00.png", "base png");
+        write_file(root / "btn-lo" / "textures" / "data" / "pic.xtx#xbox" / "00.png", "xbox png");
+        write_file(root / "btn-hi" / "mod.toml", manifest("btn-hi", "t1"));
+        write_file(root / "btn-hi" / "textures" / "data" / "pic.xtx#xbox" / "00.dds", "xbox dds");
+        write_file(root / "btn-hi" / "textures" / "data" / "pic.xtx#swap" / "00.png", "swap png");
+        write_file(root / "btn-hi" / "textures" / "data" / "pic.xtx#xbox-swap" / "00.png", "xbox-swap png");
+        ZmodList *btn_pair = zmod_list_create();
+        zmod_list_add(btn_pair, (root / "btn-lo").string().c_str(), "t1");
+        zmod_list_add(btn_pair, (root / "btn-hi").string().c_str(), "t1");
+        {
+            Conflicts bc;
+            ZTEST_CHECK_EQ(zmod_conflicts(btn_pair, &kModding, nullptr, add_conflict, &bc), 1);
+            ZTEST_CHECK_EQ(bc.list.size(), 1u);
+            ZTEST_CHECK_EQ(bc.list[0].kind, ZMOD_CONFLICT_IMAGE);
+            ZTEST_CHECK(bc.list[0].winner == 1 && bc.list[0].loser == 0);
+            ZTEST_CHECK_STR(bc.paths[0].c_str(), "textures/data/pic.xtx#xbox/00.dds");
+            ZTEST_CHECK_STR(bc.keys[0].c_str(), "data\\pic.xtx#xbox.edit\\00.dds");
+            ZTEST_CHECK_EQ(prepare(btn_pair, job), Z_OK);
+            ZTEST_CHECK(!job.needed);
+        }
+        zmod_list_destroy(btn_pair);
 
         zmod_list_destroy(far);
         zmod_list_destroy(plain);

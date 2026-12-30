@@ -1202,6 +1202,21 @@ struct Classified {
     std::string name; /* of a form, below "<path>.edit/" with '/' */
 };
 
+/* Strips a runtime button-prompt twin suffix ("#xbox", "#swap", "#xbox-swap") once from the end
+ * of a twin owner path. */
+bool strip_button_twin_suffix(const std::string &path, std::string *base = nullptr) {
+    static const char *const kSuffixes[] = {"#xbox-swap", "#xbox", "#swap"};
+    for (const char *sfx : kSuffixes) {
+        const size_t len = std::strlen(sfx);
+        if (path.size() > len && path.compare(path.size() - len, len, sfx) == 0) {
+            if (base)
+                *base = path.substr(0, path.size() - len);
+            return true;
+        }
+    }
+    return false;
+}
+
 /* A path that may own a form folder: a game file, a member of a container, a section or set inside
  * one ("<file>|<section>", "<file>#<n>", "<file>#set"), or a place in a file the game read whole
  * ("<file>@<offset>", the pictures of a twin of bytes inside a file). */
@@ -1237,14 +1252,18 @@ Classified classify(const PlanLookup &lookup, const ZGameModding *modding, const
         if (!forms_folder(folder))
             continue;
         const std::string owner = folder.substr(0, folder.size() - std::strlen(ZMOD_FORMS_SUFFIX));
-        if (!form_owner(lookup, modding, owner))
+        std::string name = path.substr(at + 1);
+        std::replace(name.begin(), name.end(), '\\', '/');
+        const bool image = is_image(path) && name.find('/') == std::string::npos;
+        std::string base_owner;
+        const bool button_twin = strip_button_twin_suffix(owner, &base_owner);
+        if (button_twin && !image)
+            continue;
+        if (!form_owner(lookup, modding, button_twin ? base_owner : owner))
             continue;
         c.target = owner;
-        c.name = path.substr(at + 1);
-        std::replace(c.name.begin(), c.name.end(), '\\', '/');
-        c.role = is_image(path) && c.name.find('/') == std::string::npos ? Role::Image
-                 : lower_text(c.name) == ZV_MOVIE_FORM                   ? Role::Movie
-                                                                         : Role::Form;
+        c.name = std::move(name);
+        c.role = image ? Role::Image : lower_text(c.name) == ZV_MOVIE_FORM ? Role::Movie : Role::Form;
         return c;
     }
     return c;

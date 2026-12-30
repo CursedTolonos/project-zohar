@@ -440,6 +440,36 @@ std::string make_twin(const uint8_t key[16], int pictures) {
     return twin;
 }
 
+/* A font twin (ZFN1) with 2 sheets of 8 x 6 pixels and 2 x 3 glyph cells (4-glyph strip = 8 x 3). */
+std::string make_font_twin(const uint8_t key[16]) {
+    const size_t header = 64, widths = 4, sheet_bytes = 8 * 6;
+    std::string twin(header + widths + sheet_bytes * 2, '\0');
+    auto put16 = [&](size_t at, uint16_t v) {
+        twin[at + 0] = static_cast<char>(v & 0xFFu);
+        twin[at + 1] = static_cast<char>((v >> 8) & 0xFFu);
+    };
+    auto put32 = [&](size_t at, uint32_t v) {
+        for (int i = 0; i < 4; i++)
+            twin[at + static_cast<size_t>(i)] = static_cast<char>(v >> (8 * i));
+    };
+    put32(0, 0x314E465Au); /* "ZFN1" */
+    put32(4, 1);
+    std::memcpy(&twin[8], key, 16);
+    put32(24, static_cast<uint32_t>(twin.size()));
+    put16(28, 2); /* sheet_count */
+    put16(30, 8); /* sheet_width */
+    put16(32, 6); /* sheet_height */
+    put16(34, 2); /* cell_width (4-glyph strip = 8 x 3) */
+    put16(36, 3); /* cell_height */
+    put16(38, 4); /* cells_per_row */
+    put16(40, 2); /* cell_rows */
+    put16(42, 2); /* small_glyph */
+    put32(48, static_cast<uint32_t>(header));
+    put32(52, 2); /* width_entries */
+    put32(56, static_cast<uint32_t>(header + widths));
+    return twin;
+}
+
 void make_pack(const fs::path &path, uint32_t kind, const std::vector<std::pair<std::string, std::string>> &entries) {
     fs::create_directories(path.parent_path());
     ZpkWriter *w = zpk_writer_create(path.string().c_str(), kind, nullptr, 1);
@@ -464,6 +494,7 @@ int run(std::initializer_list<std::string> words, const std::vector<std::string>
 
 /* Writes a picture of width by height with every pixel the colour given, alpha on the console's scale. */
 void write_picture(const fs::path &path, int width, int height, uint8_t red) {
+    fs::create_directories(path.parent_path());
     std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4, 0x40);
     for (size_t i = 0; i < rgba.size(); i += 4)
         rgba[i] = red;
@@ -483,16 +514,33 @@ int main(int argc, char **argv) {
     char hex[33];
     for (int i = 0; i < 16; i++)
         std::snprintf(hex + i * 2, 3, "%02x", key[i]);
+    const std::string font = "the font";
+    uint8_t font_key[16];
+    zfs_content_key(font.data(), font.size(), font_key);
+    char font_hex[33];
+    for (int i = 0; i < 16; i++)
+        std::snprintf(font_hex + i * 2, 3, "%02x", font_key[i]);
+    const std::string member0 = "AAAA";
+    uint8_t member0_key[16];
+    zfs_content_key(member0.data(), member0.size(), member0_key);
+    char member0_hex[33];
+    for (int i = 0; i < 16; i++)
+        std::snprintf(member0_hex + i * 2, 3, "%02x", member0_key[i]);
     make_pack(packs / "main.zpk", ZPK_KIND_MAIN,
               {{"data\\box.bin", "AAAABBBBCCCC"},
                {"data\\pic.xtx", pic},
                {"data\\plain.txt", "some words"},
                {"data\\script.bin", "first line\nsecond line\n"},
-               {"data\\font.bin", "the font"},
+               {"data\\font.bin", font},
                {"data\\stats.bin", std::string("\x0a\x14\x1e\x28\x32\x3c", 6)},
                {"data\\movie\\mpeg2\\intro.pss", "PSS movie"}});
     make_pack(packs / "render.zpk", ZPK_KIND_RENDER,
-              {{hex, make_twin(key, 2)}, {"twin:data\\pic.xtx", std::string(reinterpret_cast<char *>(key), 16)}});
+              {{hex, make_twin(key, 2)},
+               {"twin:data\\pic.xtx", std::string(reinterpret_cast<char *>(key), 16)},
+               {font_hex, make_font_twin(font_key)},
+               {"twin:data\\font.bin", std::string(reinterpret_cast<char *>(font_key), 16)},
+               {member0_hex, make_twin(member0_key, 1)},
+               {"twin:data\\box.bin#0", std::string(reinterpret_cast<char *>(member0_key), 16)}});
     const std::vector<std::string> common = {"--data-dir", (root / "user").string(), "--pack",
                                              (packs / "main.zpk").string()};
     const fs::path mods = root / "user" / "mods" / "t1";
@@ -735,6 +783,86 @@ int main(int argc, char **argv) {
         CHECK_TEXT(read_text(dds_out / "textures" / "data" / "pic.xtx" / "00.dds"), bc7_2x);
         /* Restore settings.toml for subsequent tests. */
         write_text(root / "user" / "config" / "settings.toml", "[files.mods]\nt1 = \"made\"\n");
+
+        /* Button-prompt twins (#xbox, #swap, #xbox-swap): diff copies them, check validates PNG,
+         * DDS, companion maps, index.txt notes, container-member twins, and font-twin sheet/strip
+         * sizes against the base twin, while rejecting bad indices, bad sizes, stacked/unknown
+         * suffixes, non-twin owners, and non-picture forms. */
+        {
+            const fs::path btn_tree = root / "btn_tree";
+            write_picture(btn_tree / "textures" / "data" / "pic.xtx#xbox" / "00.png", 4, 2, 100);
+            write_picture(btn_tree / "textures" / "data" / "pic.xtx#swap" / "01.png", 8, 4, 150);
+            write_text(btn_tree / "textures" / "data" / "pic.xtx#xbox-swap" / "00.dds", bc7_2x);
+            write_text(btn_tree / "textures" / "data" / "pic.xtx#xbox-swap" / "00_n.dds", bc5_2x);
+            write_picture(btn_tree / "textures" / "data" / "box.bin#0#xbox" / "00.png", 8, 4, 180);
+            write_picture(btn_tree / "textures" / "data" / "font.bin#xbox" / "00.png", 16, 6, 200); /* 2x 8x3 strip */
+            write_picture(btn_tree / "textures" / "data" / "font.bin#swap" / "01.png", 8, 6, 210);  /* 1x 8x6 sheet */
+            const fs::path btn_mod = root / "btn_mod";
+            ZTEST_CHECK_EQ(run({"diff", btn_tree.string(), btn_mod.string(), "--id", "btnmod"}, common), 0);
+            ZTEST_CHECK(fs::exists(btn_mod / "textures" / "data" / "pic.xtx#xbox" / "00.png"));
+            ZTEST_CHECK(fs::exists(btn_mod / "textures" / "data" / "pic.xtx#swap" / "01.png"));
+            ZTEST_CHECK(fs::exists(btn_mod / "textures" / "data" / "pic.xtx#xbox-swap" / "00.dds"));
+            ZTEST_CHECK(fs::exists(btn_mod / "textures" / "data" / "pic.xtx#xbox-swap" / "00_n.dds"));
+            ZTEST_CHECK(fs::exists(btn_mod / "textures" / "data" / "box.bin#0#xbox" / "00.png"));
+            ZTEST_CHECK(fs::exists(btn_mod / "textures" / "data" / "font.bin#xbox" / "00.png"));
+            ZTEST_CHECK(fs::exists(btn_mod / "textures" / "data" / "font.bin#swap" / "01.png"));
+            write_text(btn_mod / "textures" / "data" / "pic.xtx#xbox" / "index.txt", "00.png 4 x 2\n");
+            ZTEST_CHECK_EQ(run({"check", btn_mod.string()}, common), 0);
+
+            const fs::path btn_zpk = root / "btnmod.zpk";
+            ZTEST_CHECK_EQ(run({"pack", btn_mod.string(), btn_zpk.string()}, common), 0);
+            ZTEST_CHECK_EQ(run({"check", btn_zpk.string()}, common), 0);
+
+            const fs::path bad_btn = root / "bad_btn";
+            auto reset_bad_btn = [&]() {
+                fs::remove_all(bad_btn, ec);
+                write_text(bad_btn / "mod.toml",
+                           "id = \"badbtn\"\nname = \"Bad Btn\"\nversion = \"1\"\ngame = \"t1\"\n");
+            };
+
+            /* Picture index out of range on base twin. */
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "pic.xtx#xbox" / "02.png", 4, 2, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+
+            /* Non-integer scale factor against base twin. */
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "pic.xtx#swap" / "01.png", 6, 2, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+
+            /* Nonexistent base file. */
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "missing.xtx#xbox" / "00.png", 4, 2, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+
+            /* Existing game file without a texture twin. */
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "plain.txt#xbox" / "00.png", 4, 2, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+
+            /* Stacked button suffixes must be rejected. */
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "pic.xtx#xbox#swap" / "00.png", 4, 2, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+
+            /* Unknown or uppercase suffix must be rejected. */
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "pic.xtx#XBOX" / "00.png", 4, 2, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "pic.xtx#other" / "00.png", 4, 2, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+
+            /* Non-picture form under a button suffix must be rejected. */
+            reset_bad_btn();
+            write_text(bad_btn / "sounds" / "data" / "plain.txt#xbox" / "words.wav", "NO");
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+
+            /* Font strip size on sheet 01 (only sheet 00 is a button glyph strip) must fail. */
+            reset_bad_btn();
+            write_picture(bad_btn / "textures" / "data" / "font.bin#xbox" / "01.png", 8, 3, 1);
+            ZTEST_CHECK_EQ(run({"check", bad_btn.string()}, common), 1);
+        }
     }
 
     /* text tables: the extraction wrote the game's lines; a row edited in the tree goes into the mod
@@ -742,7 +870,8 @@ int main(int argc, char **argv) {
     const fs::path table = tree / "text" / "scenes" / "script.csv";
     {
         const std::string csv = read_text(table);
-        CHECK_TEXT(csv, "\xEF\xBB\xBF" "id,context,original,text\r\nscript:0,line 1,first line,first line\r\nscript:1,line 2,second "
+        CHECK_TEXT(csv, "\xEF\xBB\xBF"
+                        "id,context,original,text\r\nscript:0,line 1,first line,first line\r\nscript:1,line 2,second "
                         "line,second line\r\n");
         write_text(table, "id,context,original,text\r\nscript:0,line 1,first line,first line\r\nscript:1,line 2,second "
                           "line,\"other, line\"\r\n");
@@ -752,7 +881,8 @@ int main(int argc, char **argv) {
     const fs::path texts = root / "texts";
     ZTEST_CHECK_EQ(run({"diff", tree.string(), texts.string(), "--id", "texts"}, common), 0);
     CHECK_TEXT(read_text(texts / "text" / "scenes" / "script.csv"),
-               "\xEF\xBB\xBF" "id,context,original,text\r\nscript:1,line 2,second line,\"other, line\"\r\n");
+               "\xEF\xBB\xBF"
+               "id,context,original,text\r\nscript:1,line 2,second line,\"other, line\"\r\n");
     write_text(texts / "text" / "glyphs" / "font.txt", "the new font");
     ZTEST_CHECK_EQ(run({"check", texts.string()}, common), 0);
     {
@@ -923,8 +1053,7 @@ int main(int argc, char **argv) {
 
         /* malformed .cap: backwards timestamp */
         reset_bad_cap();
-        write_text(bad_cap / "files" / "data" / "movie" / "mpeg2" / "intro.cap",
-                   "00:02:00 Second\n00:01:00 First\n");
+        write_text(bad_cap / "files" / "data" / "movie" / "mpeg2" / "intro.cap", "00:02:00 Second\n00:01:00 First\n");
         ZTEST_CHECK_EQ(run({"check", bad_cap.string()}, common), 1);
 
         /* malformed .cap: timestamp >= 65535 (16-bit end sentinel) */
